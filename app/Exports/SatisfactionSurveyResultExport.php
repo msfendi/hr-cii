@@ -62,28 +62,12 @@ class SatisfactionSurveyResultExport implements FromCollection, WithHeadings, Wi
         }
         $responses = $q->get();
 
-        // Group per submission: sejak tidak ada tabel submission, kita group window 3 detik.
-        // Jawaban 1 submit disimpan dalam 1 detik yang sama (transaction).
-        // Round ke menit+detik untuk bebas dari beda milidetik antar insert.
-        $groups = new Collection();
-        $bucket = [];
-        $lastKey = null;
-        foreach ($responses as $r) {
-            $key = Carbon::parse($r->created_at)->format('Y-m-d H:i:s');
-            // Tolerance 2 detik: bila selisih >2 detik dari key awal group, group baru.
-            if ($lastKey === null || Carbon::parse($key)->diffInSeconds(Carbon::parse($lastKey)) > 2) {
-                if (!empty($bucket)) {
-                    $groups->push($bucket);
-                }
-                $bucket = [];
-                $lastKey = $key;
-            }
-            $bucket[$r->question_id] = $r;
-        }
-        if (!empty($bucket)) {
-            $groups->push($bucket);
-        }
-        return $groups;
+        // Satu baris = satu submission. Sebelumnya export mengelompokkan
+        // sendiri dengan jendela 2 detik, sehingga responden yang mengirim
+        // dalam rentang itu tergabung menjadi satu baris (gejala: data 822
+        // submit hanya terunduh 770 baris). Sekarang memakai pengelompokan
+        // yang sama dengan halaman hasil (submission_id).
+        return app(\App\Services\SatisfactionSubmissionGrouper::class)->group($responses);
     }
 
     public function headings(): array
@@ -101,17 +85,21 @@ class SatisfactionSurveyResultExport implements FromCollection, WithHeadings, Wi
 
     public function map($group): array
     {
-        $first = null;
+        // Bentuk group dari SatisfactionSubmissionGrouper:
+        // ['waktu' => Carbon, 'answers' => [SatisfactionResponse, ...]]
+        $answers = is_array($group) && isset($group['answers']) ? $group['answers'] : $group;
+        $first = is_array($group) ? ($group['waktu'] ?? null) : null;
+
         $values = [];
-        foreach ($group as $qid => $r) {
+        foreach ($answers as $r) {
             if ($first === null) {
                 $first = $r->created_at;
             }
-            $q = $this->questions->firstWhere('id', $qid);
+            $q = $this->questions->firstWhere('id', $r->question_id);
             // PERBAIKAN V32 (2026-11-09): jawaban open question berasal dari
             // input user. Kalau diawali =, +, -, atau @, Excel akan
             // mengeksekusinya sebagai formula saat file dibuka.
-            $values[$qid] = $q && $q->isLikert()
+            $values[$r->question_id] = $q && $q->isLikert()
                 ? $r->score
                 : SurveySanitizer::escapeFormula($r->answer_text ?? '');
         }

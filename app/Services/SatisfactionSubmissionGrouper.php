@@ -32,6 +32,7 @@ class SatisfactionSubmissionGrouper
         $groups = [];
         $legacyKey = null;
         $legacyAnchor = null;
+        $legacyQids = [];
 
         foreach ($rows as $response) {
             $submissionId = trim((string) ($response->submission_id ?? ''));
@@ -46,12 +47,20 @@ class SatisfactionSubmissionGrouper
                 continue;
             }
 
-            if ($legacyAnchor === null || $createdAt->diffInSeconds($legacyAnchor) > 2) {
+            // Data lama tanpa submission_id: pisahkan bila jeda > 2 detik ATAU
+            // pertanyaan yang sama muncul lagi. Tanpa aturan kedua, dua
+            // responden yang mengirim berdekatan tergabung jadi satu baris
+            // (gejala: 822 submission hanya tampil 770 baris).
+            if ($legacyAnchor === null
+                || $createdAt->diffInSeconds($legacyAnchor) > 2
+                || in_array($response->question_id, $legacyQids, true)) {
                 $legacyAnchor = $createdAt;
+                $legacyQids = [];
                 $legacyKey = 'legacy:' . (string) ($response->id ?? count($groups));
                 $groups[$legacyKey] = ['waktu' => $createdAt, 'answers' => []];
             }
 
+            $legacyQids[] = $response->question_id;
             $groups[$legacyKey]['answers'][] = $response;
         }
 
