@@ -6,16 +6,17 @@
 
 | Atribut | Nilai |
 |---|---|
-| Versi dokumen | 1.5 — dibuat 16 November 2026, diperbarui 20 November 2026 |
+| Versi dokumen | 1.6 — dibuat 16 November 2026, diperbarui 30 November 2026 |
 | Perubahan 1.1 | Resep kehadiran berbasis roster shift (R24) menggantikan MIN/MAX tap; tabel audit dilarang dipakai (R25) |
 | Perubahan 1.2 | Batas maksimal lembur (R31): 4 jam/hari dan 18 jam/minggu untuk hari kerja; lembur pada istirahat Sabtu/Minggu dan/atau hari libur resmi tidak dihitung |
 | Perubahan 1.3 | Blocklist tabel/kolom pindah ke dokumen ini (R32 + Bagian 6c, tidak lagi dari `.env`); guard data payroll per `role_payrolls` (R33) |
 | Perubahan 1.4 | R34 diperluas: grafik wajib dinamis mengikuti dimensi query (periode/waktu, departemen, jenis kelamin, jabatan), larangan grafik 1 batang statis, pemilihan tipe chart yang adaptif (garis/tren vs batang perbandingan vs proporsi), larangan memplot kolom status konstan sebagai kategori |
 | Perubahan 1.5 | R35: tabel dan grafik wajib satu sumber data (tabel dirender sistem dari baris yang sama, satu baris = satu batang, grafik = baris pertama tabel). R36: sumber gaji — rekap payroll bulan/range → `payroll_run_details`, "gaji" saja → `employees_contract` |
+| Perubahan 1.6 | R37: ringkasan kuisioner kepuasan (diagram batang, Top 3, persentase) diambil dari `satisfaction_survey_ai_analyses.analysis_json`; tabel baru masuk Bagian 5 (D6) dan Resep 9 |
 | Sumber skema | dump `CII.sql` (Navicat, 12 Nov 2026 15:30) dari server `MSCHUTEX` |
 | Verifikasi nilai | koneksi read-only langsung ke database CII, 16 Nov 2026 |
 | Versi SQL Server | 12.0.6024.0 (SQL Server 2014) |
-| Cakupan | 167 tabel · 1920 kolom · 24 tabel akses dibatasi |
+| Cakupan | 167 tabel dump · 1920 kolom · 24 tabel akses dibatasi · +1 tabel aplikasi (`satisfaction_survey_ai_analyses`, dari migrasi - belum ada di dump 12 Nov) |
 | Sifat | baca-saja (read-only) |
 | Bahasa | Indonesia |
 
@@ -46,8 +47,9 @@
 - Pertanyaan **payroll/gaji/kompensasi/pinalty** wajib dicek dulu ke **`role_payrolls.payroll_role`**; di luar cakupan role → **tolak** dan sebutkan cakupannya (R33).
 - Visualisasi/grafik wajib mengikuti dimensi query nyata (waktu/kategori) dan jenis data; dilarang grafik 1 batang statis / kolom status seragam; gaya disesuaikan: tren = garis/vertikal urut waktu, perbandingan = bar ranking, komposisi = donut/pie (R34).
 - Tabel dan grafik pada satu jawaban **wajib satu sumber data**: tabel dirender sistem dari baris hasil query yang sama, satu baris tabel = satu batang, grafik memakai baris pertama tabel dan wajib menyebut "grafik memakai N baris pertama dari M baris tabel" bila tabel lebih panjang (R35).
+- Ringkasan **kuisioner kepuasan** (diagram batang, Top 3, persentase) diambil **utuh** dari `satisfaction_survey_ai_analyses.analysis_json` (`scope_key='all'`) — jangan dihitung ulang dari komentar mentah; persentase = jumlah sebutan ÷ `source_count` (R37).
 
-## 1. ATURAN WAJIB (R1–R36)
+## 1. ATURAN WAJIB (R1–R37)
 
 Aturan berikut bersifat mengikat. Bila satu aturan bertentangan dengan kebiasaan umum SQL,
 **aturan di dokumen ini yang menang**, karena disusun dari data nyata database CII.
@@ -448,6 +450,54 @@ kontrak berjalan.
    untuk role payroll terdaftar, `file_contract` tetap tertutup untuk semua role, dan permintaan di luar
    cakupan role **ditolak** dengan menyebut cakupannya.
 
+### R37. RINGKASAN KUISIONER KEPUASAN diambil dari `satisfaction_survey_ai_analyses.analysis_json` (`scope_key = 'all'`).
+
+**Kenapa:** halaman **Hasil Kuesioner Kepuasan** sudah menyimpan hasil analisis AI-nya di tabel
+`satisfaction_survey_ai_analyses` (kolom `analysis_json`). Bila model menghitung ulang topik/keluhan
+dari komentar mentah, angka dan urutannya bisa berbeda dengan yang tertulis di halaman itu -
+pertanyaan yang sama melahirkan dua jawaban berbeda. Karena itu sumbernya **satu**: isi tabel.
+
+**Aturan:**
+1. Pertanyaan tentang **ringkasan/kesimpulan isian kuisioner kepuasan** - keluhan yang paling banyak
+   muncul, permintaan/harapan karyawan, departemen atau personel yang paling banyak dikomentari,
+   pertanyaan dengan skor terendah, atau permintaan **diagram batang lengkap dengan Top 3 dan
+   persentasenya** - sumbernya `satisfaction_survey_ai_analyses` baris `scope_key = 'all'`, kolom
+   `analysis_json`, ditambah `source_count` dan `generated_at`.
+   **Dilarang** menghitung ulang topiknya dengan model bahasa dari `satisfaction_responses.answer_text`.
+2. SQL Server 2014 **tidak punya** `OPENJSON`/`JSON_VALUE` (R18). Baca kolomnya **utuh**
+   (`SELECT analysis_json, source_count, generated_at FROM satisfaction_survey_ai_analyses WHERE scope_key = 'all'`),
+   lalu uraikan JSON-nya di aplikasi. Dilarang mengarang fungsi JSON.
+3. Isi `analysis_json` dan artinya (semua angka dipakai **apa adanya**, tanpa dibulatkan ulang):
+
+| Kunci JSON | Isi | Arti tiap butir | Persentase |
+|---|---|---|---|
+| `answers` (alias lama `problems`) | sampai 3 butir | topik/keluhan dari jawaban esai; `title`, `summary`, `evidence_count` | `evidence_count / source_count x 100` |
+| `requests` | 3 butir (Top 3) | permintaan/harapan karyawan; `title`, `summary`, `evidence_count` | `evidence_count / source_count x 100` |
+| `departments` | 3 butir (Top 3) | departemen paling banyak dikomentari; `title`, `summary`, `mention_count`, `mention_verified`, `evidence_count`, `aliases` | `mention_count / source_count x 100` |
+| `persons` | 3 butir (Top 3) | personel paling banyak dikomentari; kolom sama seperti `departments` | `mention_count / source_count x 100` |
+| `scores` | 3 butir | pertanyaan dengan skor terendah; `title`, `summary`, `question_id`, `average_score` | `average_score / 5 x 100` |
+
+4. `source_count` = jumlah komentar esai yang dianalisis; **itulah pembagi persentase** dan wajib
+   disebut di jawaban bersama `generated_at` (R22). Butir dengan `mention_verified = false` **wajib**
+   diberi keterangan "perkiraan model, jumlah sebutan belum terverifikasi" (R30).
+5. Diagram batang mengikuti R34/R35: **satu baris tabel = satu batang**, urutan ranking
+   tertinggi ke terendah, grafik memakai baris pertama tabel. Untuk grafik Top 3, satu batang =
+   satu butir `requests`/`departments`/`persons`/`answers` beserta persentasenya.
+6. Bila yang diminta **distribusi jawaban skala 1-5 per pertanyaan** (bukan topik), sumbernya
+   `satisfaction_responses` (`question_id`, `score`) dikelompokkan per pertanyaan dan skor; pembagi =
+   jumlah jawaban pertanyaan itu. Jangan mencampur grafik distribusi skor dengan grafik Top 3 dalam
+   satu grafik, dan jangan menyajikan satu sumber untuk angka yang berasal dari sumber lain.
+7. Baris `scope_key = 'all'` **belum ada** atau `analysis_json` kosong/tidak terbaca -> jawab bahwa
+   analisis belum dibuat dan sebutkan tombol "Perbarui Analisis" di halaman Hasil Kuesioner Kepuasan.
+   Jangan mengarang angka dan jangan menyalin angka dari jawaban lama.
+8. Susunan jawaban dibuat **mirip halaman Hasil Kuesioner Kepuasan**: panel "Top 3 Permintaan
+   Karyawan", "Top 3 Departemen Paling Banyak Dikomentari", "Top 3 Personel Paling Banyak
+   Dikomentari", daftar keluhan dari jawaban esai, dan pertanyaan berskor terendah - masing-masing
+   dengan jumlah dan persentase menurut aturan 3-4.
+
+**Verifikasi:** bandingkan angka jawaban dengan isi `analysis_json` baris `scope_key = 'all'` dan
+dengan halaman Hasil Kuesioner Kepuasan; bila berbeda, isi tabel yang menjadi acuan.
+
 ## 2. PETA KEPUTUSAN: PERTANYAAN → TABEL → KOLOM → JOIN
 
 Gunakan tabel ini untuk memilih tabel. Kolom join di sini sudah diverifikasi.
@@ -476,6 +526,7 @@ Kalau pertanyaan tidak ada di daftar, cari tabelnya di Bagian 5 berdasarkan doma
 | Pelanggaran karyawan | `employee_violations`, `sewing_violations`, `qc_violations` | `period_id`/`tanggal` | `employee_violations.NPK = BIODATA.NPK` | `employee_violations` per periode; `sewing_violations` per tanggal. |
 | Ekspatriat & masa berlaku izin | `expat_master`, `expat_documents`, `epos`, `chu_family` | `visa_expiry`/`kitas_expiry`/`rptka_expiry` | `expat_documents` via ID ekspatriat | Banyak yang dibatasi permission. |
 | Rekap tren payroll per bulan/periode | `payroll_runs` + `payroll_periods` | rentang tahun/bulan `payroll_periods.start_date` | `payroll_runs.period_id = payroll_periods.id` | Wajib SELECT `payroll_periods.name AS PERIODE`, `payroll_runs.total_payroll`, `payroll_runs.employee_count` urut `start_date ASC`. Jangan kelompokkan per status/1 baris. Resep 7. |
+| Ringkasan kuisioner kepuasan: Top 3 keluhan/permintaan/departemen/personel, diagram batang, persentase | `satisfaction_survey_ai_analyses` | `scope_key = 'all'` (satu baris analisis terbaru) | tanpa join (dokumen tunggal); pembanding distribusi skor: `satisfaction_questions` + `satisfaction_responses` | Sumber tunggal kolom `analysis_json` (plus `source_count`, `generated_at`). Dilarang menghitung ulang topik dari komentar mentah; SQL Server 2014 tanpa `JSON_VALUE`/`OPENJSON` -> uraikan di aplikasi. Persentase = jumlah sebutan / `source_count` (R37, Resep 9). |
 
 ### 2.1 RESEP 1 — Daftar karyawan keluar (paling sering ditanyakan)
 
@@ -972,6 +1023,53 @@ ORDER BY ec.salary DESC;
 - `employees_contract` bisa berisi beberapa kontrak per karyawan; ambil yang berlaku lalu terbaru, **jangan dijumlahkan** (R36 butir 4).
 - Kolom gaji hanya untuk role payroll terdaftar; di luar cakupan → tolak dan sebut cakupannya (R33/R33.1).
 - **Tabel dan grafik memakai baris hasil query yang sama** (R35): satu baris tabel = satu batang, grafik mengambil baris pertama tabel, dan bila tabel lebih panjang tuliskan "grafik memakai N baris pertama dari M baris tabel".
+
+### 2.10 RESEP 9 — Ringkasan kuisioner kepuasan: diagram batang + Top 3 + persentase (R37)
+
+Sumbernya **satu baris** (`scope_key = 'all'`) - hasil analisis terbaru halaman Hasil Kuesioner
+Kepuasan. Kolom JSON dibaca utuh lalu diuraikan di aplikasi, karena SQL Server 2014 tidak punya
+`JSON_VALUE`/`OPENJSON` (R18).
+
+```sql
+SELECT scope_key, source_count, provider, model, generated_at, analysis_json
+FROM satisfaction_survey_ai_analyses
+WHERE scope_key = 'all';
+```
+
+Setelah JSON diuraikan, setiap butir disajikan apa adanya beserta persentasenya
+(pembagi `source_count`, R37 aturan 3-4):
+
+| Kunci JSON | Kolom angka tiap butir | Persentase |
+|---|---|---|
+| `answers` / `problems` | `evidence_count` | `evidence_count / source_count * 100` |
+| `requests` | `evidence_count` | `evidence_count / source_count * 100` |
+| `departments` | `mention_count` | `mention_count / source_count * 100` |
+| `persons` | `mention_count` | `mention_count / source_count * 100` |
+| `scores` | `average_score` (skala 1-5) | `average_score / 5 * 100` |
+
+Grafik Top 3 = baris pertama tabel Top 3 (satu baris = satu batang, R35); urutan ranking
+tertinggi ke terendah.
+
+Kalau yang diminta **distribusi jawaban skala 1-5 per pertanyaan** (bukan Top 3), angkanya dari
+tabel jawaban mentah - bukan dari `analysis_json`:
+
+```sql
+SELECT r.question_id,
+       q.question_text,
+       r.score,
+       COUNT(*) AS jumlah_jawaban
+FROM satisfaction_responses r
+INNER JOIN satisfaction_questions q ON q.id = r.question_id
+GROUP BY r.question_id, q.question_text, r.score
+ORDER BY r.question_id, r.score;
+```
+
+Pembagi persen per pertanyaan = jumlah seluruh jawaban pertanyaan itu. Jangan mencampur grafik
+distribusi skor dengan grafik Top 3 (R37 aturan 6).
+
+Bila baris `scope_key = 'all'` kosong atau `analysis_json` tidak terbaca: sampaikan bahwa analisis
+belum dibuat, arahkan ke tombol "Perbarui Analisis" di halaman Hasil Kuesioner Kepuasan, dan jangan
+mengarang angka (R37 aturan 7).
 
 ## 3. KAMUS NILAI (arti kode yang tersimpan)
 
@@ -2820,7 +2918,7 @@ YAALLAHHHHH MOBIL YAA...` |
 | `updated_at` | `datetime` | Waktu record terakhir diubah (datetime). · boleh NULL | `2026-07-29T14:37:52.267000`, `2026-07-31T07:49:36.977000`, `2026-08-18T10:09:00.287000` |
 | `is_staff` | `nvarchar(1)` | Penanda staff. Disimpan sebagai teks '0'/'1', bukan angka. · boleh NULL | `0`, `1` |
 
-### D6. Kesehatan, Kesejahteraan & Kegiatan — 17 tabel
+### D6. Kesehatan, Kesejahteraan & Kegiatan — 18 tabel
 
 Klinik, medical check-up, kantin, menu, doorprize, event, quiz, survei.
 
@@ -3184,6 +3282,26 @@ Klinik, medical check-up, kantin, menu, doorprize, event, quiz, survei.
 | `answer_text` | `nvarchar(max)` | Answer teks · boleh NULL | `1. tambah loker atau tempat penyimpan...`, `jam kerja yang tidak sesuai` |
 | `created_at` | `datetime` | Waktu record dibuat (datetime). · boleh NULL | `2026-11-11T22:39:14.063000`, `2026-11-11T22:39:14.073000`, `2026-11-11T22:39:14.080000` |
 | `updated_at` | `datetime` | Waktu record terakhir diubah (datetime). · boleh NULL | `2026-11-11T22:39:14.063000`, `2026-11-11T22:39:14.073000`, `2026-11-11T22:39:14.080000` |
+
+#### `satisfaction_survey_ai_analyses`
+
+- **Fungsi:** hasil analisis AI halaman Hasil Kuesioner Kepuasan — topik/keluhan jawaban esai, Top 3 permintaan karyawan, Top 3 departemen & personel paling banyak dikomentari, dan pertanyaan berskor terendah. **Sumber tunggal** untuk pertanyaan ringkasan kuisioner (R37, Resep 9).
+- **Jumlah baris:** dokumen tunggal — hanya **1 baris** (`scope_key = 'all'`), ditimpa setiap klik "Perbarui Analisis".
+- **Akses:** bisa dibaca
+- **Kunci:** `id`; unik `scope_key`
+- **Catatan struktur:** tabel ini dibuat oleh migrasi aplikasi `2026_11_25_000001_add_submission_id_and_ai_analysis_to_satisfaction_survey.php` (di database CII yang sama dengan tabel `satisfaction_*`), jadi **belum termasuk dump 12 Nov 2026**. Contoh nilai nyata di bawah belum diambil dari server — periksa langsung sebelum dipakai sebagai acuan.
+
+| Kolom | Tipe | Keterangan | Contoh nilai nyata |
+|---|---|---|---|
+| `id` | `bigint` | **PK** · IDENTITY · primary key auto-increment. | - |
+| `scope_key` | `nvarchar(80)` | Cakupan analisis. **Selalu** `all` (satu-satunya baris; ada unique index). | `all` |
+| `source_count` | `int` | Jumlah komentar esai yang dianalisis. **Inilah pembagi persentase** pada R37. | - |
+| `provider` | `nvarchar(40)` | Penyedia model yang dipakai saat analisis dibuat (aplikasi memanggil router AI internal). | `router9` |
+| `model` | `nvarchar(120)` | Nama model bahasa yang dipakai · boleh NULL. | - |
+| `analysis_json` | `nvarchar(max)` | JSON hasil analisis: kunci `answers` (alias lama `problems`), `requests`, `scores`, `departments`, `persons`. Uraikan **di aplikasi** (SQL Server 2014 tanpa `JSON_VALUE`/`OPENJSON`). Bentuk tiap butir: lihat R37 aturan 3. | `{"answers":[...],"requests":[...],"scores":[...],"departments":[...],"persons":[...]}` |
+| `generated_at` | `datetime` | Waktu analisis dibuat; sebutkan di jawaban (R22). | - |
+| `created_at` | `datetime` | Waktu record dibuat · boleh NULL. | - |
+| `updated_at` | `datetime` | Waktu record terakhir diubah · boleh NULL. | - |
 
 ### D7. Produksi & Monitoring Order — 16 tabel
 
@@ -5045,3 +5163,16 @@ menganggapnya berlaku selamanya.
 | Pertanyaan lanjutan dijawab | provider sungguhan, 2 percobaan | dengan riwayat: menyebut LINE 66 dan menjelaskan pembagi 0; tanpa riwayat: hanya minta detail |
 | Unit test chatbot | `php vendor/bin/phpunit --testsuite Unit` | 66 test lulus (9 di antaranya `ChatbotConversationContextTest`) |
 | Resep 6 dijalankan ke DB | — | **BELUM** — DB CII tidak terjangkau dari VM pengembangan; wajib diuji di server aplikasi |
+
+### 9.2 Verifikasi perubahan 30 Nov 2026 (R37 — ringkasan kuisioner kepuasan)
+
+| Yang diperiksa | Metode | Hasil |
+|---|---|---|
+| Jumlah aturan terbaca | `RagRules::sidik()` | **38 aturan** (R1–R37 + R33.1), dokumen 5.166 baris |
+| R37 masuk prompt | `ringkasanPrompt()` untuk 3 variasi pertanyaan kuisioner | `### R37.`, `satisfaction_survey_ai_analyses`, `analysis_json`, `source_count` **ADA** di ketiga variasi |
+| Baris peta keputusan tersisip | pertanyaan "summary diagram batang top 3 persentase isian kuisioner" | baris peta kuisioner **ADA**; pertanyaan absensi **TIDAK** menarik baris itu |
+| Anggaran prompt | `mb_strlen(ringkasanPrompt(...))` vs `chatbot.rag_rules_max_chars` | 50.390–50.540 karakter dari batas 64.000 (sisa 13.460+) — naik dari 46.238 sebelum R37, tanpa pemotongan |
+| Bagian 7–8 tetap utuh | periksa ekor prompt | `BATASAN TEKNIS SQL SERVER 2014` dan `FORMAT JAWABAN` **ADA** |
+| Tabel terdokumentasi | `bagian('5')` | `#### satisfaction_survey_ai_analyses` + kolom `analysis_json` **ADA**; D6 menjadi 18 tabel |
+| Unit test | `php vendor/bin/phpunit --testsuite Unit` | **218 tes / 704 asersi lulus** (5 tes baru `RagRulesKuesionerTest`) |
+| Resep 9 dijalankan ke DB | — | **BELUM** — DB CII tidak terjangkau dari VM pengembangan; isi `analysis_json` belum dibaca langsung, wajib diuji di server aplikasi |
