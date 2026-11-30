@@ -6,13 +6,14 @@
 
 | Atribut | Nilai |
 |---|---|
-| Versi dokumen | 1.6 — dibuat 16 November 2026, diperbarui 30 November 2026 |
+| Versi dokumen | 1.7 — dibuat 16 November 2026, diperbarui 30 November 2026 |
 | Perubahan 1.1 | Resep kehadiran berbasis roster shift (R24) menggantikan MIN/MAX tap; tabel audit dilarang dipakai (R25) |
 | Perubahan 1.2 | Batas maksimal lembur (R31): 4 jam/hari dan 18 jam/minggu untuk hari kerja; lembur pada istirahat Sabtu/Minggu dan/atau hari libur resmi tidak dihitung |
 | Perubahan 1.3 | Blocklist tabel/kolom pindah ke dokumen ini (R32 + Bagian 6c, tidak lagi dari `.env`); guard data payroll per `role_payrolls` (R33) |
 | Perubahan 1.4 | R34 diperluas: grafik wajib dinamis mengikuti dimensi query (periode/waktu, departemen, jenis kelamin, jabatan), larangan grafik 1 batang statis, pemilihan tipe chart yang adaptif (garis/tren vs batang perbandingan vs proporsi), larangan memplot kolom status konstan sebagai kategori |
 | Perubahan 1.5 | R35: tabel dan grafik wajib satu sumber data (tabel dirender sistem dari baris yang sama, satu baris = satu batang, grafik = baris pertama tabel). R36: sumber gaji — rekap payroll bulan/range → `payroll_run_details`, "gaji" saja → `employees_contract` |
 | Perubahan 1.6 | R37: ringkasan kuisioner kepuasan (diagram batang, Top 3, persentase) diambil dari `satisfaction_survey_ai_analyses.analysis_json`; tabel baru masuk Bagian 5 (D6) dan Resep 9 |
+| Perubahan 1.7 | R37 diperjelas: `analysis_json` **satu baris** wajib diurai sistem menjadi baris `peringkat/tema/jumlah/persentase` sebelum tabel & grafik dibuat; dilarang menyajikan baris mentah (`source_count`, `generated_at`, `analysis_json`) sebagai tabel jawaban dan dilarang menjawab "grafik tidak dapat dibuat" |
 | Sumber skema | dump `CII.sql` (Navicat, 12 Nov 2026 15:30) dari server `MSCHUTEX` |
 | Verifikasi nilai | koneksi read-only langsung ke database CII, 16 Nov 2026 |
 | Versi SQL Server | 12.0.6024.0 (SQL Server 2014) |
@@ -483,6 +484,17 @@ pertanyaan yang sama melahirkan dua jawaban berbeda. Karena itu sumbernya **satu
 5. Diagram batang mengikuti R34/R35: **satu baris tabel = satu batang**, urutan ranking
    tertinggi ke terendah, grafik memakai baris pertama tabel. Untuk grafik Top 3, satu batang =
    satu butir `requests`/`departments`/`persons`/`answers` beserta persentasenya.
+   **PENTING (perubahan 1.7):** `analysis_json` hanya **SATU baris**, sehingga tidak bisa diplot
+   dan tabelnya hanya berisi kolom teknis. Sistem **wajib mengurai** isinya lebih dulu menjadi
+   baris `peringkat | tema | jumlah | persentase` (`AiChatService::uraiRingkasanKuisioner()`),
+   lalu tabel **dan** grafik dirender dari baris uraian itu. Karena itu:
+   - **Dilarang** menjadikan baris mentah (`source_count`, `generated_at`, `analysis_json`) sebagai
+     isi tabel jawaban — itulah yang membuat jawaban tampak "menolak" dan menampilkan JSON panjang.
+   - **Dilarang** menjawab "grafik batang tidak dapat dibuat / data hanya memuat tiga tema" untuk
+     pertanyaan ringkasan kuisioner: tiga tema Top 3 **sudah cukup** untuk 3 batang.
+   - Jika user menyebut **"top 3"**, jawab tepat 3 baris; bila bagian yang diminta tidak disebut,
+     gunakan bagian pertama yang punya minimal 2 butir (urutan: `problems`, `requests`,
+     `departments`, `persons`, `answers`, `scores`).
 6. Bila yang diminta **distribusi jawaban skala 1-5 per pertanyaan** (bukan topik), sumbernya
    `satisfaction_responses` (`question_id`, `score`) dikelompokkan per pertanyaan dan skor; pembagi =
    jumlah jawaban pertanyaan itu. Jangan mencampur grafik distribusi skor dengan grafik Top 3 dalam
@@ -5176,3 +5188,15 @@ menganggapnya berlaku selamanya.
 | Tabel terdokumentasi | `bagian('5')` | `#### satisfaction_survey_ai_analyses` + kolom `analysis_json` **ADA**; D6 menjadi 18 tabel |
 | Unit test | `php vendor/bin/phpunit --testsuite Unit` | **218 tes / 704 asersi lulus** (5 tes baru `RagRulesKuesionerTest`) |
 | Resep 9 dijalankan ke DB | — | **BELUM** — DB CII tidak terjangkau dari VM pengembangan; isi `analysis_json` belum dibaca langsung, wajib diuji di server aplikasi |
+
+### 9.3 Verifikasi perubahan 30 Nov 2026 (R37 perubahan 1.7 — urai `analysis_json` + Check Payroll)
+
+| Yang diperiksa | Metode | Hasil |
+|---|---|---|
+| `analysis_json` diurai, bukan ditampilkan mentah | `ChatbotKuisionerUraiTest::test_analysis_json_diurai_jadi_baris_tema_dengan_persentase` | 3 baris `peringkat/tema/jumlah/persentase`; 250 → **12,38%**, 180 → **8,91%**, 150 → **7,43%** (source_count 2.020) |
+| Alias `problems`/`answers` | tes bagian keluhan & permintaan | keluhan → `problems`/`answers`; permintaan → `requests`; departemen → `mention_count` (bukan `evidence_count`); personel → `persons` |
+| Skor skala 1-5 | `test_skor_dihitung_dari_skala_lima` | diurutkan **terendah dulu**; 2,5 → 50%, 3,5 → 70% |
+| Grafik batang benar-benar dibuat | `test_grafik_batang_dan_tabel_dibuat_dari_baris_uraian` | `bar_count = 3`, kolom `tema`/`jumlah`, PNG tersimpan di disk; tabel 4 kolom tanpa `analysis_json`/`source_count` |
+| Guard Check Payroll | `MutasiPayrollMtTest::test_query_detail_overtime_tidak_memakai_agregat_tanpa_group_by` | query detail tanpa `GROUP BY` **tidak** memakai `SUM`; ringkasan tetap `SUM(...) as mutasi_days` |
+| Uji gabungan | `phpunit --filter 'MutasiPayrollMtTest|RagRulesKuesionerTest|ChatbotKuisionerUraiTest'` | **29 tes / 154 asersi lulus** |
+| Uji ke DB produksi | — | **BELUM** — job payroll & query Resep 9 belum dijalankan ke SQL Server CII |
