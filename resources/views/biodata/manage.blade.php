@@ -589,11 +589,8 @@
                                                 <div class="col-md-4 mb-3">
                                                     <label class="small font-weight-bold">Jenis Kelamin</label>
                                                     <select class="form-control" name="jk">
-                                                        @php $jkSekarang = \App\Support\PilihanBiodata::jkKode($pkwt->JK ?? null); @endphp
-                                                        <option value="" {{ $jkSekarang === '' ? 'selected' : '' }}>— Pilih —</option>
-                                                        @foreach(($daftarJk ?? ['L','P']) as $kodeJk)
-                                                        <option value="{{ $kodeJk }}" {{ $jkSekarang === \App\Support\PilihanBiodata::jkKode($kodeJk) ? 'selected' : '' }}>{{ \App\Support\PilihanBiodata::jkLabel($kodeJk) }}</option>
-                                                        @endforeach
+                                                        <option value="L" {{ strtoupper(trim((string) $pkwt->JK)) === 'L' ? 'selected' : '' }}>Laki-laki</option>
+                                                        <option value="P" {{ strtoupper(trim((string) $pkwt->JK)) === 'P' ? 'selected' : '' }}>Perempuan</option>
                                                     </select>
                                                 </div>
                                                 <div class="col-md-6 mb-3">
@@ -606,17 +603,37 @@
                                                 </div>
                                                 <div class="col-md-4 mb-3">
                                                     <label class="small font-weight-bold">Agama</label>
+                                                    @php
+                                                        // PKWT.AGAMA tersimpan UPPERCASE (controller memakai strtoupper) dan kolom SQL Server
+                                                        // bisa berisi spasi di belakang, jadi bandingkan dengan trim + uppercase + alias ejaan.
+                                                        $agamaList  = ['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu'];
+                                                        $agamaAlias = [
+                                                            'KATHOLIK'          => 'KATOLIK',
+                                                            'PROTESTAN'         => 'KRISTEN',
+                                                            'KRISTEN PROTESTAN' => 'KRISTEN',
+                                                            'BUDHA'             => 'BUDDHA',
+                                                            'KHONGHUCU'         => 'KONGHUCU',
+                                                        ];
+                                                        $agamaRaw   = strtoupper(trim((string) ($pkwt->AGAMA ?? '')));
+                                                        $agamaVal   = $agamaAlias[$agamaRaw] ?? $agamaRaw;
+                                                        $agamaKnown = in_array($agamaVal, array_map('strtoupper', $agamaList), true);
+                                                    @endphp
                                                     <select class="form-control" name="agama">
-                                                        @php $agamaSekarang = strtoupper(trim((string) $pkwt->AGAMA)); @endphp
-                                                        <option value="" {{ $agamaSekarang === '' || $agamaSekarang === '-' ? 'selected' : '' }}>— Pilih Agama —</option>
-                                                        @foreach(($daftarAgama ?? ['ISLAM','KRISTEN','KATOLIK','HINDU','BUDDHA','KONGHUCU']) as $ag)
-                                                        <option value="{{ $ag }}" {{ $agamaSekarang === strtoupper(trim($ag)) ? 'selected' : '' }}>{{ ucwords(strtolower($ag)) }}</option>
+                                                        @if(!$agamaKnown)
+                                                            <option value="" {{ ($agamaRaw === '' || $agamaRaw === '-') ? 'selected' : '' }}>-- Pilih --</option>
+                                                            @if($agamaRaw !== '' && $agamaRaw !== '-')
+                                                                {{-- Nilai di PKWT di luar daftar standar: tetap ditampilkan agar tidak tertimpa diam-diam --}}
+                                                                <option value="{{ $agamaRaw }}" selected>{{ $agamaRaw }}</option>
+                                                            @endif
+                                                        @endif
+                                                        @foreach($agamaList as $ag)
+                                                        <option value="{{ $ag }}" {{ strtoupper($ag) === $agamaVal ? 'selected' : '' }}>{{ $ag }}</option>
                                                         @endforeach
                                                     </select>
                                                 </div>
                                                 <div class="col-md-4 mb-3">
                                                     <label class="small font-weight-bold">Status Pernikahan</label>
-                                                    <input type="text" class="form-control" name="status" list="dlStatus" value="{{ $pkwt->STATUS }}" placeholder="BELUM MENIKAH / MENIKAH">
+                                                    <input type="text" class="form-control" name="status" value="{{ $pkwt->STATUS }}" placeholder="BELUM MENIKAH / MENIKAH">
                                                 </div>
                                                 <div class="col-md-4 mb-3">
                                                     <label class="small font-weight-bold">Jumlah Tanggungan</label>
@@ -628,7 +645,7 @@
                                                 </div>
                                                 <div class="col-md-6 mb-3">
                                                     <label class="small font-weight-bold">Kabupaten / Kota</label>
-                                                    <input type="text" class="form-control" name="kabupaten" list="dlKabupaten" value="{{ $pkwt->KABUPATEN }}">
+                                                    <input type="text" class="form-control" name="kabupaten" value="{{ $pkwt->KABUPATEN }}">
                                                 </div>
                                                 <div class="col-md-12 mb-3">
                                                     <label class="small font-weight-bold">Alamat Lengkap KTP</label>
@@ -636,11 +653,11 @@
                                                 </div>
                                                 <div class="col-md-6 mb-3">
                                                     <label class="small font-weight-bold">Pendidikan Terakhir</label>
-                                                    <input type="text" class="form-control" name="pendidikan" list="dlPendidikan" value="{{ $pkwt->PDDK }}" placeholder="SMA/SMK, D3, S1">
+                                                    <input type="text" class="form-control" name="pendidikan" value="{{ $pkwt->PDDK }}" placeholder="SMA/SMK, D3, S1">
                                                 </div>
                                                 <div class="col-md-6 mb-3">
                                                     <label class="small font-weight-bold">Jurusan</label>
-                                                    <input type="text" class="form-control" name="jurusan" list="dlJurusan" value="{{ $pkwt->JURUSAN }}">
+                                                    <input type="text" class="form-control" name="jurusan" value="{{ $pkwt->JURUSAN }}">
                                                 </div>
                                                 <div class="col-md-6 mb-3">
                                                     <label class="small font-weight-bold">Nama KTK Darurat</label>
@@ -792,7 +809,7 @@
                                                         @forelse($eduRows as $i => $edu)
                                                         <tr class="edu-row">
                                                             <td>
-                                                                <input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[{{ $i }}][tingkat]" list="dlPendidikan" value="{{ $edu['tingkat'] ?? '' }}" placeholder="SMA/SMK">
+                                                                <input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[{{ $i }}][tingkat]" value="{{ $edu['tingkat'] ?? '' }}" placeholder="SMA/SMK">
                                                             </td>
                                                             <td>
                                                                 <input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[{{ $i }}][institusi]" value="{{ $edu['institusi'] ?? ($edu['nama_sekolah'] ?? '') }}" placeholder="Nama Sekolah / Kampus">
@@ -818,7 +835,7 @@
                                                         </tr>
                                                         @empty
                                                         <tr class="edu-row">
-                                                            <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[0][tingkat]" list="dlPendidikan" placeholder="SMA/SMK/D3/S1"></td>
+                                                            <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[0][tingkat]" placeholder="SMA/SMK/D3/S1"></td>
                                                             <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[0][institusi]" placeholder="Nama Sekolah / Kampus"></td>
                                                             <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[0][jurusan]" placeholder="Jurusan"></td>
                                                             <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[0][dari]" placeholder="Tahun Masuk"></td>
@@ -915,20 +932,34 @@
                                                             </tr>
                                                         </thead>
                                                         <tbody id="saudaraTbody">
-                                                            @php $saudaraRows = !empty($saudaraKandung) ? $saudaraKandung : []; @endphp
+                                                            @php
+                                                                // Normalisasi L/P: data lama bisa berisi 'Laki-laki'/'Perempuan'/'l'/'p' atau key jk/jenis_kelamin
+                                                                $normGender = function ($row) {
+                                                                    if (!is_array($row)) return '';
+                                                                    $raw = '';
+                                                                    foreach (['gender', 'jk', 'jenis_kelamin', 'lp', 'sex'] as $k) {
+                                                                        if (isset($row[$k]) && trim((string) $row[$k]) !== '') { $raw = $row[$k]; break; }
+                                                                    }
+                                                                    $v = strtoupper(trim((string) $raw));
+                                                                    if (in_array($v, ['L', 'LAKI-LAKI', 'LAKI LAKI', 'LAKI', 'PRIA', 'M', 'MALE'], true)) return 'L';
+                                                                    if (in_array($v, ['P', 'PEREMPUAN', 'WANITA', 'F', 'FEMALE'], true)) return 'P';
+                                                                    return '';
+                                                                };
+                                                                $saudaraRows = !empty($saudaraKandung) ? $saudaraKandung : [];
+                                                            @endphp
                                                             @forelse($saudaraRows as $i => $s)
                                                             <tr class="saudara-row">
                                                                 <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[{{ $i }}][nama]" value="{{ $s['nama'] ?? '' }}" placeholder="Nama"></td>
                                                                 <td>
                                                                     <select class="form-control form-control-sm" name="saudara_kandung[{{ $i }}][gender]">
-                                                                        @php $jkS = \App\Support\PilihanBiodata::jkKode($s['gender'] ?? ($s['jk'] ?? '')); @endphp
-                                                                        @foreach(($daftarJk ?? ['L','P']) as $kodeJk)
-                                                                        <option value="{{ $kodeJk }}" {{ $jkS === $kodeJk ? 'selected' : '' }}>{{ $kodeJk }}</option>
-                                                                        @endforeach
+                                                                        @php $g = $normGender($s); @endphp
+                                                                        <option value="" {{ $g === '' ? 'selected' : '' }}>-</option>
+                                                                        <option value="L" {{ $g === 'L' ? 'selected' : '' }}>L</option>
+                                                                        <option value="P" {{ $g === 'P' ? 'selected' : '' }}>P</option>
                                                                     </select>
                                                                 </td>
                                                                 <td><input type="date" class="form-control form-control-sm" name="saudara_kandung[{{ $i }}][tgl_lahir]" value="{{ $s['tgl_lahir'] ?? '' }}"></td>
-                                                                <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[{{ $i }}][pendidikan]" list="dlPendidikan" value="{{ $s['pendidikan'] ?? '' }}" placeholder="Pendidikan"></td>
+                                                                <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[{{ $i }}][pendidikan]" value="{{ $s['pendidikan'] ?? '' }}" placeholder="Pendidikan"></td>
                                                                 <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[{{ $i }}][pekerjaan]" value="{{ $s['pekerjaan'] ?? '' }}" placeholder="Pekerjaan"></td>
                                                                 <td class="text-center">
                                                                     <button type="button" class="btn btn-sm btn-outline-danger btn-remove-row p-1" title="Hapus"><i class="fas fa-trash"></i></button>
@@ -939,13 +970,13 @@
                                                                 <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[0][nama]" placeholder="Nama"></td>
                                                                 <td>
                                                                     <select class="form-control form-control-sm" name="saudara_kandung[0][gender]">
-                                                                        @foreach(($daftarJk ?? ['L','P']) as $kodeJk)
-                                                                        <option value="{{ $kodeJk }}">{{ $kodeJk }}</option>
-                                                                        @endforeach
+                                                                        <option value="" selected>-</option>
+                                                                        <option value="L">L</option>
+                                                                        <option value="P">P</option>
                                                                     </select>
                                                                 </td>
                                                                 <td><input type="date" class="form-control form-control-sm" name="saudara_kandung[0][tgl_lahir]"></td>
-                                                                <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[0][pendidikan]" list="dlPendidikan" placeholder="Pendidikan"></td>
+                                                                <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[0][pendidikan]" placeholder="Pendidikan"></td>
                                                                 <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[0][pekerjaan]" placeholder="Pekerjaan"></td>
                                                                 <td class="text-center">
                                                                     <button type="button" class="btn btn-sm btn-outline-danger btn-remove-row p-1" title="Hapus"><i class="fas fa-trash"></i></button>
@@ -985,15 +1016,15 @@
                                                                 <td><input type="text" class="form-control form-control-sm" name="data_anak[{{ $i }}][nama]" value="{{ $a['nama'] ?? '' }}" placeholder="Nama"></td>
                                                                 <td>
                                                                     <select class="form-control form-control-sm" name="data_anak[{{ $i }}][gender]">
-                                                                        @php $jkA = \App\Support\PilihanBiodata::jkKode($a['gender'] ?? ($a['jk'] ?? '')); @endphp
-                                                                        @foreach(($daftarJk ?? ['L','P']) as $kodeJk)
-                                                                        <option value="{{ $kodeJk }}" {{ $jkA === $kodeJk ? 'selected' : '' }}>{{ $kodeJk }}</option>
-                                                                        @endforeach
+                                                                        @php $g = $normGender($a); @endphp
+                                                                        <option value="" {{ $g === '' ? 'selected' : '' }}>-</option>
+                                                                        <option value="L" {{ $g === 'L' ? 'selected' : '' }}>L</option>
+                                                                        <option value="P" {{ $g === 'P' ? 'selected' : '' }}>P</option>
                                                                     </select>
                                                                 </td>
                                                                 <td><input type="text" class="form-control form-control-sm" name="data_anak[{{ $i }}][tempat_lahir]" value="{{ $a['tempat_lahir'] ?? '' }}" placeholder="Tempat Lahir"></td>
                                                                 <td><input type="date" class="form-control form-control-sm" name="data_anak[{{ $i }}][tgl_lahir]" value="{{ $a['tgl_lahir'] ?? '' }}"></td>
-                                                                <td><input type="text" class="form-control form-control-sm" name="data_anak[{{ $i }}][pendidikan]" list="dlPendidikan" value="{{ $a['pendidikan'] ?? '' }}" placeholder="Pendidikan"></td>
+                                                                <td><input type="text" class="form-control form-control-sm" name="data_anak[{{ $i }}][pendidikan]" value="{{ $a['pendidikan'] ?? '' }}" placeholder="Pendidikan"></td>
                                                                 <td><input type="text" class="form-control form-control-sm" name="data_anak[{{ $i }}][status]" value="{{ $a['status'] ?? '' }}" placeholder="Kandung/Tiri"></td>
                                                                 <td class="text-center">
                                                                     <button type="button" class="btn btn-sm btn-outline-danger btn-remove-row p-1" title="Hapus"><i class="fas fa-trash"></i></button>
@@ -1004,14 +1035,14 @@
                                                                 <td><input type="text" class="form-control form-control-sm" name="data_anak[0][nama]" placeholder="Nama"></td>
                                                                 <td>
                                                                     <select class="form-control form-control-sm" name="data_anak[0][gender]">
-                                                                        @foreach(($daftarJk ?? ['L','P']) as $kodeJk)
-                                                                        <option value="{{ $kodeJk }}">{{ $kodeJk }}</option>
-                                                                        @endforeach
+                                                                        <option value="" selected>-</option>
+                                                                        <option value="L">L</option>
+                                                                        <option value="P">P</option>
                                                                     </select>
                                                                 </td>
                                                                 <td><input type="text" class="form-control form-control-sm" name="data_anak[0][tempat_lahir]" placeholder="Tempat Lahir"></td>
                                                                 <td><input type="date" class="form-control form-control-sm" name="data_anak[0][tgl_lahir]"></td>
-                                                                <td><input type="text" class="form-control form-control-sm" name="data_anak[0][pendidikan]" list="dlPendidikan" placeholder="Pendidikan"></td>
+                                                                <td><input type="text" class="form-control form-control-sm" name="data_anak[0][pendidikan]" placeholder="Pendidikan"></td>
                                                                 <td><input type="text" class="form-control form-control-sm" name="data_anak[0][status]" placeholder="Status"></td>
                                                                 <td class="text-center">
                                                                     <button type="button" class="btn btn-sm btn-outline-danger btn-remove-row p-1" title="Hapus"><i class="fas fa-trash"></i></button>
@@ -1064,8 +1095,6 @@
                                     </div>{{-- /tab-content --}}
 
                                     <hr class="mt-4">
-                                    {{-- Datalist: nilai saran diambil dari data karyawan yang sudah ada --}}
-                                    @include('biodata.partials._pilihan_datalist')
                                     <div class="d-flex justify-content-end" style="gap:8px;">
                                         <a href="/biodata/index" class="btn btn-outline-secondary">Batal</a>
                                         <button type="submit" id="btnManageSave" class="btn btn-primary px-4 shadow-sm">
@@ -1300,15 +1329,6 @@
 <script>
 $(function () {
 
-    // Opsi jenis kelamin mengikuti data asli di server (PKWT.JK / BIODATA),
-    // bukan daftar tetap, supaya baris baru sama dengan baris yang sudah ada.
-    var JENIS_KELAMIN = @json($daftarJk ?? ['L', 'P']);
-    function opsiJk() {
-        return JENIS_KELAMIN.map(function (k) {
-            return '<option value="' + k + '">' + k + '</option>';
-        }).join('');
-    }
-
     // ── Instant Profile Photo Upload ──────────────────────────────
     $('#heroPhotoInput').on('change', function () {
         var file = this.files[0];
@@ -1373,7 +1393,7 @@ $(function () {
         var idx = $('#eduTbody tr').length;
         var row = `
             <tr class="edu-row">
-                <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[${idx}][tingkat]" list="dlPendidikan" placeholder="SMA/SMK/D3/S1"></td>
+                <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[${idx}][tingkat]" placeholder="SMA/SMK/D3/S1"></td>
                 <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[${idx}][institusi]" placeholder="Nama Sekolah / Kampus"></td>
                 <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[${idx}][jurusan]" placeholder="Jurusan"></td>
                 <td><input type="text" class="form-control form-control-sm" name="riwayat_pendidikan[${idx}][dari]" placeholder="Tahun Masuk"></td>
@@ -1418,10 +1438,14 @@ $(function () {
             <tr class="saudara-row">
                 <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[${idx}][nama]" placeholder="Nama"></td>
                 <td>
-                    <select class="form-control form-control-sm" name="saudara_kandung[${idx}][gender]">${opsiJk()}</select>
+                    <select class="form-control form-control-sm" name="saudara_kandung[${idx}][gender]">
+                        <option value="" selected>-</option>
+                        <option value="L">L</option>
+                        <option value="P">P</option>
+                    </select>
                 </td>
                 <td><input type="date" class="form-control form-control-sm" name="saudara_kandung[${idx}][tgl_lahir]"></td>
-                <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[${idx}][pendidikan]" list="dlPendidikan" placeholder="Pendidikan"></td>
+                <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[${idx}][pendidikan]" placeholder="Pendidikan"></td>
                 <td><input type="text" class="form-control form-control-sm" name="saudara_kandung[${idx}][pekerjaan]" placeholder="Pekerjaan"></td>
                 <td class="text-center">
                     <button type="button" class="btn btn-sm btn-outline-danger btn-remove-row p-1" title="Hapus"><i class="fas fa-trash"></i></button>
@@ -1438,11 +1462,15 @@ $(function () {
             <tr class="anak-row">
                 <td><input type="text" class="form-control form-control-sm" name="data_anak[${idx}][nama]" placeholder="Nama"></td>
                 <td>
-                    <select class="form-control form-control-sm" name="data_anak[${idx}][gender]">${opsiJk()}</select>
+                    <select class="form-control form-control-sm" name="data_anak[${idx}][gender]">
+                        <option value="" selected>-</option>
+                        <option value="L">L</option>
+                        <option value="P">P</option>
+                    </select>
                 </td>
                 <td><input type="text" class="form-control form-control-sm" name="data_anak[${idx}][tempat_lahir]" placeholder="Tempat Lahir"></td>
                 <td><input type="date" class="form-control form-control-sm" name="data_anak[${idx}][tgl_lahir]"></td>
-                <td><input type="text" class="form-control form-control-sm" name="data_anak[${idx}][pendidikan]" list="dlPendidikan" placeholder="Pendidikan"></td>
+                <td><input type="text" class="form-control form-control-sm" name="data_anak[${idx}][pendidikan]" placeholder="Pendidikan"></td>
                 <td><input type="text" class="form-control form-control-sm" name="data_anak[${idx}][status]" placeholder="Status"></td>
                 <td class="text-center">
                     <button type="button" class="btn btn-sm btn-outline-danger btn-remove-row p-1" title="Hapus"><i class="fas fa-trash"></i></button>
