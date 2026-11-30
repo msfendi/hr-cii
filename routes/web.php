@@ -204,6 +204,7 @@ Route::group(['middleware' => 'auth'], function () {
     Route::post('/company/{id}/toggle', [\App\Http\Controllers\CompanyController::class, 'toggle'])->name('company.toggle')->middleware(['auth', 'permission']);
     Route::post('/company/{id}/devices', [\App\Http\Controllers\CompanyController::class, 'devicesStore'])->name('company.devices.store')->middleware(['auth', 'permission']);
     Route::delete('/company/devices/{deviceId}', [\App\Http\Controllers\CompanyController::class, 'devicesDestroy'])->name('company.devices.destroy')->middleware(['auth', 'permission']);
+    Route::patch('/company/devices/{deviceId}', [\App\Http\Controllers\CompanyController::class, 'devicesUpdate'])->name('company.devices.update')->middleware(['auth', 'permission']);
 
     //Register
     Route::get('/register/create', [RegisterController::class, 'create'])->name('register.create')->middleware(['auth', 'permission']);
@@ -225,6 +226,7 @@ Route::group(['middleware' => 'auth'], function () {
     Route::post('/biodata/update-photo/{NPK}', [BiodataController::class, 'updatePhoto'])->name('biodata.update-photo')->middleware(['auth', 'permission']);
     Route::get('/biodata/exit/{NPK}', [BiodataController::class, 'exit'])->name('biodata.exit')->middleware(['auth', 'permission']);
     Route::get('/biodata/attendance-recap', [BiodataController::class, 'attendanceRecap'])->name('biodata.attendance-recap')->middleware(['auth', 'permission']);
+    Route::get('/biodata/attendance-recap/{npk}', [BiodataController::class, 'attendanceRecapKaryawan'])->name('biodata.attendance-recap-npk')->middleware(['auth', 'permission']);
     Route::get('/biodata/qr-image/{npk}', [BiodataController::class, 'qrImage'])->name('biodata.qr-image')->middleware(['auth', 'permission']);
     Route::get('/biodata/qr-download', [BiodataController::class, 'downloadQr'])->name('biodata.qr-download')->middleware(['auth', 'permission']);
     Route::get('/biodata/export', [BiodataController::class, 'export'])->name('biodata.export')->middleware(['auth', 'permission']);
@@ -766,6 +768,7 @@ Route::group(['middleware' => 'auth'], function () {
         Route::get('/', [\App\Http\Controllers\AdminLeaveRecapController::class, 'index'])->name('leave-recap.index');
         Route::get('/get-data', [\App\Http\Controllers\AdminLeaveRecapController::class, 'getData'])->name('leave-recap.get-data');
         Route::get('/detail/{token}', [\App\Http\Controllers\AdminLeaveRecapController::class, 'getDetail'])->name('leave-recap.detail');
+        Route::post('/delete/{token}', [\App\Http\Controllers\AdminLeaveRecapController::class, 'destroy'])->name('leave-recap.destroy');
     });
 
     // ========================================
