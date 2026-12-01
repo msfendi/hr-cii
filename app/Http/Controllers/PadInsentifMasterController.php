@@ -661,15 +661,14 @@ class PadInsentifMasterController extends Controller
                 $amount += $rate * $assignment->piece;
             }
         } else {
-            // Mengikuti formula workbook Oktober secara literal:
-            // SPV/ADM = AVERAGE seluruh 22 operator (termasuk operator bernilai 0).
-            // Ink Making/Helper = AVG 1-7 semua operator + AVG 8-31 tim terkait.
-            // Helper khusus yang mulai di paruh kedua = AVG formula Excel baris 45
-            // (range tanggal aktual 15-31 karena rumus workbook SUM baris 25:42).
+            // Mengikuti workbook NOVEMBER (sheet INSENTIF PER PERSON):
+            // - SPV/ADM  = AVERAGE seluruh operator selama 1 periode (B44).
+            // - Leader/Ink Making/Helper = AVERAGE operator di TIM-nya saja selama
+            //   1 periode penuh (B43 untuk Tim 1, N43 untuk Tim 2).
+            // Tidak ada lagi pemisahan "tgl 1-7 semua operator + tgl 8-akhir per tim"
+            // (itu rumus workbook Oktober). Denominator = jumlah operator pada roster
+            // (sel yang terisi di baris NPK; kolom kosong tidak dihitung oleh AVERAGE).
             $employeeAssignments = $assignments->sortBy('date')->values();
-            $firstAssignmentDate = $employeeAssignments->first()
-                ? Carbon::parse($employeeAssignments->first()->date)->format('Y-m-d')
-                : null;
 
             // Roster operator adalah denominator tetap seperti kolom B:W di Excel.
             // Roster ini mencakup operator tanpa hasil (nilai 0), bukan hanya yang
@@ -732,52 +731,25 @@ class PadInsentifMasterController extends Controller
             };
 
             if (in_array($role, ['supervisor', 'admin'], true)) {
-                // Excel B50 = AVERAGE(B46:W46), termasuk nilai nol.
+                // Excel B44 = AVERAGE(B42:W42), termasuk operator bernilai 0.
                 $amount = $averageForWindow(
                     $period->start_date,
                     $period->end_date
                 );
             } else {
-                // Tentukan tim dari assignment employee pada periode 8-akhir.
+                // Tentukan tim dari assignment employee (1 NPK = 1 tim).
                 // Untuk role yang memiliki assignment beberapa tim, gunakan tim
-                // pertama yang terisi; data Oktober menunjukkan satu tim per role.
+                // pertama yang terisi.
                 $team = $employeeAssignments->pluck('tim')
                     ->first(fn($value) => $value !== null && $value !== '');
 
-                $periodStart = Carbon::parse($period->start_date);
-                $periodEnd = Carbon::parse($period->end_date);
-                $firstWeekEnd = $periodStart->copy()->day(7);
-                if ($firstWeekEnd->gt($periodEnd)) {
-                    $firstWeekEnd = $periodEnd->copy();
-                }
-
-                $lateOnly = $role === 'helper'
-                    && $firstAssignmentDate !== null
-                    && Carbon::parse($firstAssignmentDate)->day >= 16;
-
-                if (!$lateOnly && $periodStart->lte($firstWeekEnd)) {
-                    // Excel B47 = AVERAGE(B43:W43), 22 operator.
-                    $amount += $averageForWindow(
-                        $periodStart->format('Y-m-d'),
-                        $firstWeekEnd->format('Y-m-d')
-                    );
-                }
-
-                // Excel B48/N48 memakai tanggal 8-31.
-                // Excel B49/N49 memakai SUM baris 25:42, yang pada workbook
-                // Oktober mencakup tanggal 15-31 (meskipun remark menyebut 16-31).
-                $secondStart = $periodStart->copy()->day($lateOnly ? 15 : 8);
-                if ($secondStart->lt($periodStart)) {
-                    $secondStart = $periodStart->copy();
-                }
-
-                if ($secondStart->lte($periodEnd)) {
-                    $amount += $averageForWindow(
-                        $secondStart->format('Y-m-d'),
-                        $periodEnd->format('Y-m-d'),
-                        $team
-                    );
-                }
+                // Excel B43 / N43 = AVERAGE total insentif operator tim terkait
+                // selama SATU PERIODE PENUH (bukan dipecah 1-7 dan 8-akhir).
+                $amount = $averageForWindow(
+                    Carbon::parse($period->start_date)->format('Y-m-d'),
+                    Carbon::parse($period->end_date)->format('Y-m-d'),
+                    $team
+                );
             }
 
             // Formula role tetap dari insentif_role_formulas (contoh Helper/ADM 0.75).
