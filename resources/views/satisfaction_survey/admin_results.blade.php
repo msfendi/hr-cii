@@ -299,6 +299,10 @@
                         $aiTotalDepartemen = $aiJumlahSebutan($topDepartments);
                         $aiTotalPersonel = $aiJumlahSebutan($topPersons);
 
+                        // Saklar tampil/sembunyi bagian analisis (lihat AnalisisAiChartData::DISEMBUNYIKAN).
+                        // Saat ini Top 3 Personel disembunyikan, jadi kolom Departemen melebar penuh.
+                        $aiPersonelTampil = \App\Support\AnalisisAiChartData::tampil('persons');
+
                         // ---- Data diagram batang (modal) -------------------------
                         // Angka diagram dihitung di App\Support\AnalisisAiChartData, dipakai
                         // bersama oleh modal Chart.js di halaman ini dan unduhan PDF,
@@ -411,7 +415,7 @@
                             </div>
                         </div>
                         <div class="row mt-3">
-                            <div class="col-lg-6 mb-3 mb-lg-0">
+                            <div class="{{ $aiPersonelTampil ? 'col-lg-6 mb-3 mb-lg-0' : 'col-12' }}">
                                 <div class="ai-panel">
                                     <div class="ai-panel-head">
                                         <span class="ai-panel-icon"><i class="fas fa-building"></i></span>
@@ -453,6 +457,7 @@
                                     @endif
                                 </div>
                             </div>
+                            @if($aiPersonelTampil)
                             <div class="col-lg-6">
                                 <div class="ai-panel">
                                     <div class="ai-panel-head">
@@ -495,6 +500,7 @@
                                     @endif
                                 </div>
                             </div>
+                            @endif
                         </div>
                         <div class="ai-foot">
                             <span><i class="fas fa-robot mr-1"></i>{{ $aiAnalysis->model ?? 'router9' }}</span>
