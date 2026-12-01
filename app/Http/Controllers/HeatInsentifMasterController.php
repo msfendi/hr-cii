@@ -675,6 +675,9 @@ class HeatInsentifMasterController extends Controller
                         continue;
                     }
 
+                    // pembagi: semua operator ber-tim n (satu kolom di Excel)
+                    $npks[$operator->npk] = true;
+
                     if ($split !== null && $operator->date_key < $split) {
                         continue;
                     }
@@ -682,8 +685,6 @@ class HeatInsentifMasterController extends Controller
                     if ($tkkDate && $operator->date_key >= $tkkDate) {
                         continue;
                     }
-
-                    $npks[$operator->npk] = true;
 
                     $total += $this->getInsentifByEfficiency($operator->efficiency, $formula)
                         * $operator->piece;
@@ -887,6 +888,38 @@ class HeatInsentifMasterController extends Controller
             }
 
             $result[$npk] = $bestTim;
+        }
+
+        /*
+        | Operator yang TIDAK punya baris setelah tanggal pemisah (mis. pindah
+        | jadi helper, atau berhenti produksi) tetap satu kolom di Excel, jadi
+        | tetap dihitung di pembagi tim-nya, memakai tim dominan sebelum
+        | tanggal pemisah.
+        */
+        if ($split !== null) {
+            $before = [];
+
+            foreach ($ctx['operators'] as $operator) {
+                if (!is_null($group) && $operator->group_key !== $group) {
+                    continue;
+                }
+
+                if (is_null($operator->tim_key) || $operator->date_key >= $split) {
+                    continue;
+                }
+
+                if (isset($result[$operator->npk])) {
+                    continue;
+                }
+
+                $tim = (string) $operator->tim_key;
+                $before[$operator->npk][$tim] = ($before[$operator->npk][$tim] ?? 0) + 1;
+            }
+
+            foreach ($before as $npk => $counts) {
+                arsort($counts);
+                $result[$npk] = (string) key($counts);
+            }
         }
 
         return $ctx['tims'][$key] = $result;
