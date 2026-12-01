@@ -18,6 +18,21 @@ class AnalisisAiChartData
     public const WARNA = ['#4e73df', '#1cc88a', '#36b9cc', '#f6c23e', '#858796'];
 
     /**
+     * Bagian analisis yang disembunyikan sementara.
+     *
+     * 'persons' = Top 3 Personel Paling Banyak Dikomentari. Dimatikan karena angka
+     * sebutan nama belum dianggap cukup akurat. Kosongkan array ini ([]) untuk
+     * menampilkannya lagi — kartu di halaman, diagram di modal, dan bagian PDF
+     * ikut hidup kembali tanpa perubahan lain.
+     */
+    public const DISEMBUNYIKAN = ['persons'];
+
+    public static function tampil(string $bagian): bool
+    {
+        return ! in_array($bagian, self::DISEMBUNYIKAN, true);
+    }
+
+    /**
      * @param  \App\Models\SatisfactionSurveyAiAnalysis|null  $analisis
      * @param  Collection<int, array<int, int>>  $dist  distribusi skor per question_id
      */
@@ -93,12 +108,15 @@ class AnalisisAiChartData
                 'satuan' => 'komentar', 'mode' => 'global', 'warna' => self::WARNA,
                 'items' => $baris($isi['departments'] ?? [], 3),
             ],
-            [
+        ];
+
+        if (self::tampil('persons')) {
+            $charts[] = [
                 'id' => 'aiChartPersonel', 'judul' => 'Top 3 Personel Paling Banyak Dikomentari',
                 'satuan' => 'komentar', 'mode' => 'global', 'warna' => self::WARNA,
                 'items' => $baris($isi['persons'] ?? [], 3),
-            ],
-        ];
+            ];
+        }
 
         foreach ($charts as &$chart) {
             $chart['total_jumlah'] = array_sum(array_column($chart['items'], 'jumlah'));
