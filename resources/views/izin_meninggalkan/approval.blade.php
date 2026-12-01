@@ -13,19 +13,6 @@
     }
     #imTable tbody td { font-size: .85rem; vertical-align: middle; }
 
-    .im-badge {
-        display: inline-block;
-        font-size: .66rem;
-        font-weight: 800;
-        padding: .18rem .5rem;
-        border-radius: 999px;
-        white-space: nowrap;
-    }
-    .im-badge.success { background: #dcfce7; color: #146c43; }
-    .im-badge.warning { background: #fdf3d8; color: #8a6d10; }
-    .im-badge.danger  { background: #fde2e1; color: #a12622; }
-    .im-badge.secondary { background: #eef1f7; color: #6b7688; }
-
     .im-step {
         display: flex; align-items: center; gap: .5rem;
         padding: .35rem 0; border-bottom: 1px dashed #e6ecf5;
@@ -49,11 +36,37 @@
     .im-kv:last-child { border-bottom: 0; }
     .im-kv .k { color: #71809a; }
     .im-kv .v { font-weight: 600; color: #22344d; text-align: right; }
+
+    /* Approval Progress: kolom lebih longgar, tiap baris approver tetap rapat. */
+    .im-approvers .wa-approvers { font-size: .8rem; }
+    .im-approvers .wa-approver {
+        padding: .18rem 0;
+        gap: 5px;
+        align-items: center;
+    }
+    .im-approvers .wa-approver .npk {
+        font-size: .64rem;
+        padding: 1px 4px;
+        margin-right: .3rem;
+    }
+    .im-approvers .wa-approver .nm {
+        font-size: .8rem;
+        line-height: 1.2;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+    .im-approvers .wa-approver .st {
+        font-size: .64rem;
+        padding: 1px 6px;
+        margin-top: 0;
+    }
+    #imTable tbody td { padding: .45rem .5rem; }
 </style>
 
 <body id="page-top">
 
 @include('sweetalert::alert')
+@include('work_assignment._approver_badges')
 
 <div id="wrapper">
     @include('layout.sidebar')
@@ -66,9 +79,9 @@
 
                 <div class="d-sm-flex align-items-center justify-content-between mb-4">
                     <div>
-                        <h1 class="h3 mb-0 text-gray-800">Approval Izin Meninggalkan Tugas</h1>
+                        <h1 class="h3 mb-0 text-gray-800">Izin Meninggalkan Approval</h1>
                         <p class="mb-0 mt-1 text-muted" style="font-size:.82rem;">
-                            Surat Ijin Meninggalkan Tugas / Pekerjaan (CII.FM.HR.02.06)
+                            Izin Meninggalkan
                             &middot; Anda: <strong>{{ $approverName }}</strong>
                             <span class="text-muted">(NPK {{ $approverNpk ?? '-' }})</span>
                         </p>
@@ -92,14 +105,13 @@
                             <table class="table table-bordered table-hover" id="imTable" cellspacing="0">
                                 <thead>
                                     <tr>
-                                        <th>#</th>
-                                        <th>Pemohon</th>
-                                        <th>Tanggal</th>
-                                        <th>Jam Keluar</th>
-                                        <th>Rencana Kembali</th>
-                                        <th>Alasan</th>
-                                        <th>Status</th>
-                                        <th>Aksi</th>
+                                        <th class="text-center" style="width:32px;">#</th>
+                                        <th style="width:145px;">Pemohon</th>
+                                        <th style="width:95px;">Tanggal</th>
+                                        <th style="width:110px;">Jam</th>
+                                        <th style="width:170px;">Alasan</th>
+                                        <th class="text-center" style="min-width:360px;">Approval Progress</th>
+                                        <th class="text-center" style="width:150px;">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody></tbody>
@@ -160,6 +172,8 @@
     var table = $('#imTable').DataTable({
         processing: true,
         serverSide: false,
+        autoWidth: false,
+        pageLength: 15,
         order: [[0, 'desc']],
         ajax: {
             url: urls.data,
@@ -168,7 +182,7 @@
             },
         },
         columns: [
-            { data: 'id', render: function (d) { return '#' + esc(d); } },
+            { data: 'id', className: 'text-center', render: function (d) { return '#' + esc(d); } },
             {
                 data: null,
                 render: function (d) {
@@ -176,25 +190,32 @@
                 },
             },
             { data: 'tanggal', render: esc },
-            { data: 'jam_keluar', render: esc },
-            { data: 'rencana_kembali', render: esc },
+            {
+                data: 'jam_keluar',
+                render: function (d, t, row) {
+                    var a = d || '--:--';
+                    var b = row.rencana_kembali || '--:--';
+                    return esc(a) + '<br><small class="text-muted">&rarr; ' + esc(b) + '</small>';
+                },
+            },
             {
                 data: 'alasan',
                 render: function (d) {
                     var t = String(d || '');
+                    if (!t) { return '<span class="text-muted">-</span>'; }
                     return '<span title="' + esc(t) + '">' + esc(t.length > 40 ? t.slice(0, 40) + '…' : t) + '</span>';
                 },
             },
             {
-                data: null,
-                render: function (d) {
-                    return '<span class="im-badge ' + esc(d.status_tone) + '">' + esc(d.status)
-                        + '</span><br><small class="text-muted">' + esc(d.done) + '/' + esc(d.total) + ' level</small>';
-                },
+                data: 'steps',
+                orderable: false,
+                className: 'text-center',
+                render: function (d) { return '<div class="im-approvers">' + waApproverBadges(d) + '</div>'; },
             },
             {
                 data: null,
                 orderable: false,
+                className: 'text-center',
                 render: function (d) {
                     var html = '<button class="btn btn-sm btn-outline-primary" data-im-detail="' + esc(d.id) + '">Detail</button>';
 

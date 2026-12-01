@@ -58,6 +58,7 @@ class IjinMeninggalkanRecapController extends Controller
                 'total'           => $progress['total'],
                 'legacy_ijin_id'  => $req->legacy_ijin_id,
                 'created_at'      => $req->created_at?->format('d-m-Y H:i'),
+                'steps'           => $req->timeline(),
             ];
         }
 

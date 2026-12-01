@@ -94,6 +94,7 @@ class IjinMeninggalkanApprovalController extends Controller
                 'current_level'  => (int) $req->current_level,
                 'can_act'        => $canAct,
                 'created_at'     => $req->created_at?->format('d-m-Y H:i'),
+                'steps'          => $req->timeline(),
             ];
         }
 

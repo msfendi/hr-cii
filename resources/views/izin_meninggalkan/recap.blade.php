@@ -10,15 +10,6 @@
     }
     #imrTable tbody td { font-size: .85rem; vertical-align: middle; }
 
-    .im-badge {
-        display: inline-block; font-size: .66rem; font-weight: 800;
-        padding: .18rem .5rem; border-radius: 999px; white-space: nowrap;
-    }
-    .im-badge.success { background: #dcfce7; color: #146c43; }
-    .im-badge.warning { background: #fdf3d8; color: #8a6d10; }
-    .im-badge.danger  { background: #fde2e1; color: #a12622; }
-    .im-badge.secondary { background: #eef1f7; color: #6b7688; }
-
     .im-step {
         display: flex; align-items: center; gap: .5rem;
         padding: .35rem 0; border-bottom: 1px dashed #e6ecf5; font-size: .82rem;
@@ -44,11 +35,37 @@
     .im-kv:last-child { border-bottom: 0; }
     .im-kv .k { color: #71809a; }
     .im-kv .v { font-weight: 600; color: #22344d; text-align: right; }
+
+    /* Approval Progress: kolom lebih longgar, tiap baris approver tetap rapat. */
+    .im-approvers .wa-approvers { font-size: .8rem; }
+    .im-approvers .wa-approver {
+        padding: .18rem 0;
+        gap: 5px;
+        align-items: center;
+    }
+    .im-approvers .wa-approver .npk {
+        font-size: .64rem;
+        padding: 1px 4px;
+        margin-right: .3rem;
+    }
+    .im-approvers .wa-approver .nm {
+        font-size: .8rem;
+        line-height: 1.2;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+    .im-approvers .wa-approver .st {
+        font-size: .64rem;
+        padding: 1px 6px;
+        margin-top: 0;
+    }
+    #imrTable tbody td { padding: .45rem .5rem; }
 </style>
 
 <body id="page-top">
 
 @include('sweetalert::alert')
+@include('work_assignment._approver_badges')
 
 <div id="wrapper">
     @include('layout.sidebar')
@@ -61,9 +78,9 @@
 
                 <div class="d-sm-flex align-items-center justify-content-between mb-4">
                     <div>
-                        <h1 class="h3 mb-0 text-gray-800">Rekap Izin Meninggalkan Tugas</h1>
+                        <h1 class="h3 mb-0 text-gray-800">Manage Izin Meninggalkan</h1>
                         <p class="mb-0 mt-1 text-muted" style="font-size:.82rem;">
-                            Semua pengajuan Surat Ijin Meninggalkan Tugas / Pekerjaan (CII.FM.HR.02.06)
+                            Semua pengajuan Izin Meninggalkan
                         </p>
                     </div>
                 </div>
@@ -91,7 +108,8 @@
                                         <th>Jam Keluar</th>
                                         <th>Rencana Kembali</th>
                                         <th>Jam Kembali</th>
-                                        <th>Status</th>
+                                        <th style="width:170px;">Alasan</th>
+                                        <th class="text-center" style="min-width:360px;">Approval Progress</th>
                                         <th>Aksi</th>
                                     </tr>
                                 </thead>
@@ -173,11 +191,18 @@
                 render: function (d) { return d ? esc(d) : '<span class="text-muted">belum kembali</span>'; },
             },
             {
-                data: null,
+                data: 'alasan',
                 render: function (d) {
-                    return '<span class="im-badge ' + esc(d.status_tone) + '">' + esc(d.status) + '</span>'
-                        + '<br><small class="text-muted">' + esc(d.done) + '/' + esc(d.total) + ' level</small>';
+                    var t = String(d || '');
+                    if (!t) { return '<span class="text-muted">-</span>'; }
+                    return '<span title="' + esc(t) + '">' + esc(t.length > 40 ? t.slice(0, 40) + '...' : t) + '</span>';
                 },
+            },
+            {
+                data: 'steps',
+                orderable: false,
+                className: 'text-center',
+                render: function (d) { return '<div class="im-approvers">' + waApproverBadges(d) + '</div>'; },
             },
             {
                 data: null,
