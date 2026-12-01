@@ -1378,6 +1378,33 @@ END AS special_overtime_hours
             return false;
         };
 
+        // Validasi overtime KHUSUS pad_insentif, disamakan dengan
+        // PadInsentifMasterController::calculatePad() -> $isValidOvertime:
+        // overtime di-index per NPK + tanggal yang dinormalisasi ke Y-m-d, supaya
+        // cocok walau format OVERTIME_DATE (datetime) beda dengan pad_efficiencies.date.
+        // $isValidOvertimeFor di atas TIDAK diubah (dipakai komponen lain).
+        $padOvertimeLookup = [];
+        foreach ($allOvertimesForInsentif as $padOtRows) {
+            foreach ($padOtRows as $padOtRow) {
+                $padOtNpk = (string) $padOtRow->NPK;
+                $padOtDate = Carbon::parse($padOtRow->OVERTIME_DATE)->format('Y-m-d');
+                if (!isset($padOvertimeLookup[$padOtNpk][$padOtDate])) {
+                    $padOvertimeLookup[$padOtNpk][$padOtDate] = $padOtRow;
+                }
+            }
+        }
+
+        $isValidPadOvertime = function ($npk, $date) use ($padOvertimeLookup) {
+            $record = $padOvertimeLookup[(string) $npk][Carbon::parse($date)->format('Y-m-d')] ?? null;
+
+            if (!$record) {
+                return true;
+            }
+
+            $lembur = $record->JUMLAH_JAM_LEMBUR;
+            return $lembur === null || $lembur === '' || is_numeric($lembur);
+        };
+
         /*
         |--------------------------------------------------------------------------
         | MEAL ALLOWANCE (meal_allowance = meal_days * first_kurs)
@@ -2660,7 +2687,7 @@ END AS special_overtime_hours
                                     $period,
                                     $padInsentifFormula,
                                     $padRole,
-                                    $isValidOvertimeFor
+                                    $isValidPadOvertime
                                 );
                             }
                         }
@@ -3658,14 +3685,14 @@ END AS special_overtime_hours
             return $amount;
         }
 
-        // Mengikuti formula workbook Oktober secara literal:
-        // SPV/ADM = AVERAGE seluruh operator (termasuk operator bernilai 0).
-        // Ink Making/Helper = AVG 1-7 semua operator + AVG 8-31 tim terkait.
-        // Helper khusus yang mulai di paruh kedua = AVG tanggal 15-31.
+        // Mengikuti workbook NOVEMBER (sheet INSENTIF PER PERSON), sama persis
+        // dengan PadInsentifMasterController::calculatePad():
+        // - SPV/ADM  = AVERAGE seluruh operator selama 1 periode (B44).
+        // - Leader/Ink Making/Helper = AVERAGE operator di TIM-nya saja selama
+        //   1 periode penuh (B43 untuk Tim 1, N43 untuk Tim 2).
+        // Tidak ada lagi pemisahan "tgl 1-7 semua operator + tgl 8-akhir per tim"
+        // dan tidak ada aturan khusus helper paruh kedua (itu rumus workbook Oktober).
         $employeeAssignments = $assignments->sortBy('date')->values();
-        $firstAssignmentDate = $employeeAssignments->first()
-            ? Carbon::parse($employeeAssignments->first()->date)->format('Y-m-d')
-            : null;
 
         // Roster operator adalah denominator tetap (kolom B:W di Excel), mencakup
         // operator tanpa hasil (nilai 0), bukan hanya yang punya piece positif.
@@ -3730,39 +3757,19 @@ END AS special_overtime_hours
                 $period->end_date
             );
         } else {
+            // Tentukan tim dari assignment employee (1 NPK = 1 tim).
+            // Untuk role yang memiliki assignment beberapa tim, gunakan tim
+            // pertama yang terisi.
             $team = $employeeAssignments->pluck('tim')
                 ->first(fn($value) => $value !== null && $value !== '');
 
-            $periodStart = Carbon::parse($period->start_date);
-            $periodEnd = Carbon::parse($period->end_date);
-            $firstWeekEnd = $periodStart->copy()->day(7);
-            if ($firstWeekEnd->gt($periodEnd)) {
-                $firstWeekEnd = $periodEnd->copy();
-            }
-
-            $lateOnly = $role === 'helper'
-                && $firstAssignmentDate !== null
-                && Carbon::parse($firstAssignmentDate)->day >= 16;
-
-            if (!$lateOnly && $periodStart->lte($firstWeekEnd)) {
-                $amount += $averageForWindow(
-                    $periodStart->format('Y-m-d'),
-                    $firstWeekEnd->format('Y-m-d')
-                );
-            }
-
-            $secondStart = $periodStart->copy()->day($lateOnly ? 15 : 8);
-            if ($secondStart->lt($periodStart)) {
-                $secondStart = $periodStart->copy();
-            }
-
-            if ($secondStart->lte($periodEnd)) {
-                $amount += $averageForWindow(
-                    $secondStart->format('Y-m-d'),
-                    $periodEnd->format('Y-m-d'),
-                    $team
-                );
-            }
+            // Excel B43 / N43 = AVERAGE total insentif operator tim terkait
+            // selama SATU PERIODE PENUH (bukan dipecah 1-7 dan 8-akhir).
+            $amount = $averageForWindow(
+                Carbon::parse($period->start_date)->format('Y-m-d'),
+                Carbon::parse($period->end_date)->format('Y-m-d'),
+                $team
+            );
         }
 
         // Formula role tetap dari insentif_role_formulas (contoh Helper/ADM 0.75).
