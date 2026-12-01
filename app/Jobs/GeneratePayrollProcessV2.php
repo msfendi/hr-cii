@@ -1951,7 +1951,8 @@ END AS special_overtime_hours
                                     }
 
                                     $lineInsentif =
-                                        $this->getInsentifByEfficiency($row->efficiency, $sewingInsentifFormula) * $row->work_hours / $row->max_work_hours;
+                                        $this->getInsentifByEfficiency($row->efficiency, $sewingInsentifFormula)
+                                        * $this->workHoursRatio($assignment->role, $row->work_hours, $row->max_work_hours);
 
                                     $amount += $this->calculateRoleSewingInsentif(
                                         $assignment->role,
@@ -1969,7 +1970,7 @@ END AS special_overtime_hours
                                 | CHIEF / MEKANIK / MEKANIK LEADER
                                 |--------------------------------------------
                                 */
-                                $validRoles = ['chief', 'mekanik', 'mekanik_leader'];
+                                $validRoles = ['chief', 'mekanik', 'mekanik_leader', 'section_head'];
 
                                 if (!in_array($assignment->role, $validRoles)) {
                                     continue;
@@ -1991,6 +1992,11 @@ END AS special_overtime_hours
                                     ->join('line_efficiencies as le', function ($join) {
                                         $join->on('le.period_id', '=', 'ela.period_id')
                                             ->on('le.date', '=', 'ela.start_date');
+                                    })
+
+                                    // hanya line yang benar-benar jalan (ada operator/SPV) pada tanggal tsb
+                                    ->where(function ($q) {
+                                        $this->whereLineHasOperator($q);
                                     })
 
                                     ->where('ela.npk', $employee->NPK)
@@ -2044,12 +2050,10 @@ END AS special_overtime_hours
 
                                 $jumlahLineCount = empty($assignedValidDates)
                                     ? 0
-                                    : (int) DB::table('line_efficiencies')
-                                        ->where('period_id', $period->id)
-                                        ->whereIn('date', $assignedValidDates)
-                                        ->whereBetween('line_number', [$lineStart, $lineEnd])
+                                    : (int) $this->activeLineEfficiencies($period->id, $lineStart, $lineEnd)
+                                        ->whereIn('le.date', $assignedValidDates)
                                         ->distinct()
-                                        ->count('line_number');
+                                        ->count('le.line_number');
 
                                 // dibungkus agar pemakaian $jumlahLine->first()->jumlah_line di bawah tetap valid
                                 $jumlahLine = collect([(object) ['jumlah_line' => $jumlahLineCount]]);
@@ -2064,10 +2068,9 @@ END AS special_overtime_hours
                                         continue;
                                     }
 
-                                    $lines = DB::table('line_efficiencies')
-                                        ->where('period_id', $period->id)
-                                        ->where('date', $day->date)
-                                        ->whereBetween('line_number', [$lineStart, $lineEnd])
+                                    $lines = $this->activeLineEfficiencies($period->id, $lineStart, $lineEnd)
+                                        ->where('le.date', $day->date)
+                                        ->select('le.*')
                                         ->get();
 
                                     $totalLineInsentif = 0;
@@ -3201,6 +3204,55 @@ END AS special_overtime_hours
         } catch (\Throwable $e) {
             return 0;
         }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | HELPER SEWING INSENTIF (SAMA DENGAN LineInsentifMasterController)
+    |--------------------------------------------------------------------------
+    | - workHoursRatio : rasio jam kerja operator / SPV. SPV yang jam kerjanya
+    |   >= SPV_FULL_DAY_MIN_HOURS tidak dipotong (dihitung penuh).
+    | - whereLineHasOperator / activeLineEfficiencies : hanya line yang benar-
+    |   benar jalan (ada operator/SPV pada tanggal tsb) yang ikut dihitung
+    |   untuk chief / mekanik / mekanik_leader / section_head.
+    */
+    private const SPV_FULL_DAY_MIN_HOURS = 8;
+
+    private function workHoursRatio($role, $workHours, $maxWorkHours)
+    {
+        $workHours    = (float) $workHours;
+        $maxWorkHours = (float) $maxWorkHours;
+
+        if ($maxWorkHours <= 0) {
+            return 1;
+        }
+
+        if (strtolower((string) $role) === 'supervisor' && $workHours >= self::SPV_FULL_DAY_MIN_HOURS) {
+            return 1;
+        }
+
+        return $workHours / $maxWorkHours;
+    }
+
+    private function whereLineHasOperator($query)
+    {
+        return $query->whereExists(function ($sub) {
+            $sub->select(DB::raw(1))
+                ->from('employee_line_assignments as opr')
+                ->whereColumn('opr.period_id', 'le.period_id')
+                ->whereColumn('opr.line_number', 'le.line_number')
+                ->whereColumn('opr.start_date', 'le.date')
+                ->whereIn('opr.role', ['operator', 'supervisor']);
+        });
+    }
+
+    private function activeLineEfficiencies($periodId, $lineStart, $lineEnd)
+    {
+        $query = DB::table('line_efficiencies as le')
+            ->where('le.period_id', $periodId)
+            ->whereBetween('le.line_number', [$lineStart, $lineEnd]);
+
+        return $this->whereLineHasOperator($query);
     }
 
     private function getInsentifByEfficiency($efficiency, $rules)
