@@ -503,7 +503,7 @@ class HeatInsentifMasterController extends Controller
 
         /*
         |--------------------------------------------------------------------------
-        | KONTEKS PERIODE (OPERATOR + LEMBUR, DI-LOAD SEKALI PER PERIODE)
+        | KONTEKS PERIODE (OPERATOR, DI-LOAD SEKALI PER PERIODE)
         |--------------------------------------------------------------------------
         */
         $ctx = &$this->getHeatContext($period);
@@ -536,10 +536,6 @@ class HeatInsentifMasterController extends Controller
 
                 // CHECK RESIGN
                 if ($tkkDate && $dateKey >= $tkkDate) {
-                    continue;
-                }
-
-                if (!$this->isHeatOvertimeValid($ctx, $assignment->npk, $dateKey)) {
                     continue;
                 }
 
@@ -649,10 +645,6 @@ class HeatInsentifMasterController extends Controller
                         continue;
                     }
 
-                    if (!$this->isHeatOvertimeValid($ctx, $operator->npk, $operator->date_key)) {
-                        continue;
-                    }
-
                     // pembagi: semua operator group
                     $npks[$operator->npk] = true;
 
@@ -691,10 +683,6 @@ class HeatInsentifMasterController extends Controller
                         continue;
                     }
 
-                    if (!$this->isHeatOvertimeValid($ctx, $operator->npk, $operator->date_key)) {
-                        continue;
-                    }
-
                     $npks[$operator->npk] = true;
 
                     $total += $this->getInsentifByEfficiency($operator->efficiency, $formula)
@@ -717,7 +705,7 @@ class HeatInsentifMasterController extends Controller
     |--------------------------------------------------------------------------
     | KONTEKS PERIODE (CACHE PER REQUEST)
     |--------------------------------------------------------------------------
-    | Seluruh baris operator periode + data lembur di-load SEKALI, lalu dipakai
+    | Seluruh baris operator periode di-load SEKALI, lalu dipakai
     | untuk semua employee (sebelumnya di-query ulang per employee per role).
     |--------------------------------------------------------------------------
     */
@@ -748,63 +736,13 @@ class HeatInsentifMasterController extends Controller
             $operator->piece      = (float) $operator->piece;
         }
 
-        // LEMBUR: [npk][Y-m-d] => JUMLAH_JAM_LEMBUR
-        $npkList = DB::table('heat_efficiencies')
-            ->where('period_id', $period->id)
-            ->distinct()
-            ->pluck('npk')
-            ->all();
-
-        $overtime = [];
-
-        foreach (array_chunk($npkList, 500) as $chunk) {
-            $rows = DB::table('overtimes')
-                ->whereIn('NPK', $chunk)
-                ->whereBetween('OVERTIME_DATE', [
-                    $period->start_date,
-                    $period->end_date
-                ])
-                ->get();
-
-            foreach ($rows as $row) {
-                $overtime[$row->NPK][$this->heatDateKey($row->OVERTIME_DATE)] = $row->JUMLAH_JAM_LEMBUR;
-            }
-        }
-
         $this->heatContext[$period->id] = [
             'operators' => $operators,
-            'overtime'  => $overtime,
             'split'     => [],
             'tims'      => [],
         ];
 
         return $this->heatContext[$period->id];
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | VALIDASI LEMBUR / KEHADIRAN
-    |--------------------------------------------------------------------------
-    | Tidak ada record / kosong / angka -> tetap dihitung.
-    | Kode (MA / CT / BR / S1 dll)       -> dilewati.
-    | (Sebelumnya closure hanya menerima 1 parameter tetapi dipanggil dengan
-    |  2 argumen, sehingga validasi ini tidak pernah bekerja.)
-    |--------------------------------------------------------------------------
-    */
-
-    private function isHeatOvertimeValid(array $ctx, $npk, string $dateKey): bool
-    {
-        if (!isset($ctx['overtime'][$npk][$dateKey])) {
-            return true;
-        }
-
-        $lembur = $ctx['overtime'][$npk][$dateKey];
-
-        if ($lembur === null || $lembur === '') {
-            return true;
-        }
-
-        return is_numeric($lembur);
     }
 
     /*
