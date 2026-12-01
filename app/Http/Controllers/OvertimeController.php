@@ -10,6 +10,7 @@ use App\Exports\OvertimeTemplateExport;
 use App\Models\Overtime;
 use App\Imports\OvertimeImport;
 use App\Models\PayrollPeriod;
+use App\Support\OvertimeCalendarData;
 use App\Models\PKWT;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -173,280 +174,65 @@ class OvertimeController extends Controller
      */
     public function calendarDisplay(Request $request)
     {
-        $bulan       = $request->input('month', date('Y-m'));
-        $duration    = $request->input('duration');
-        $tanggalAwal = Carbon::parse($bulan)->startOfMonth();
-        $tanggalAkhir = $tanggalAwal->copy()->endOfMonth();
-        $jumlahHari  = $tanggalAkhir->day;
+        $bulan = $request->input('month', date('Y-m'));
 
-        // ▸ LANGKAH 1: Kelompokkan tanggal ke dalam minggu sesuai kalender
-        //   Menggunakan Carbon startOfWeek(SUNDAY)
-        $grupMinggu = [];
-        for ($hari = 1; $hari <= $jumlahHari; $hari++) {
-            $tanggal      = Carbon::create($tanggalAwal->year, $tanggalAwal->month, $hari);
-            $awalMinggu   = $tanggal->copy()->startOfWeek(Carbon::SUNDAY)->format('Y-m-d');
-            $grupMinggu[$awalMinggu][] = $hari;
-        }
-        ksort($grupMinggu);
-
-        // Buat array range minggu dan metadata minggu untuk frontend
-        $rangeMinggu = [];
-        $metaMinggu  = [];
-        $urutanMinggu = 0;
-        foreach ($grupMinggu as $awalMinggu => $daftarHari) {
-            $urutanMinggu++;
-            $rangeMinggu[] = ['days' => $daftarHari];
-
-            // Metadata hari (day_of_week) untuk highlight weekend di frontend
-            $daysWithMeta = [];
-            foreach ($daftarHari as $hari) {
-                $tglObj = Carbon::create($tanggalAwal->year, $tanggalAwal->month, $hari);
-                $daysWithMeta[] = [
-                    'day'         => $hari,
-                    'day_of_week' => $tglObj->dayOfWeek, // 0=Sunday, 6=Saturday
-                ];
-            }
-
-            $metaMinggu[]  = [
-                'label'     => 'Week ' . $urutanMinggu,
-                'key'       => 'week_' . $urutanMinggu . '_sum',
-                'days'      => $daftarHari,
-                'days_meta' => $daysWithMeta,
-            ];
-        }
-
-        // ▸ LANGKAH 2: Ambil data lembur dari database
-        $deptGroup   = $request->input('dept_group');
-        $queryLembur = Overtime::select('overtimes.*', 'PKWT.TMK', 'PKWT.TKK')
-            ->leftJoin('PKWT', 'PKWT.NPK', '=', 'overtimes.NPK')
-            ->whereBetween('overtimes.OVERTIME_DATE', [$tanggalAwal->format('Y-m-d'), $tanggalAkhir->format('Y-m-d')]);
-
-        if ($deptGroup && $deptGroup !== 'all') {
-            $queryLembur->where('overtimes.DEPT_GROUP', $deptGroup);
-        }
-
-        $dataLembur = $queryLembur->get();
-
-        // Filter berdasarkan durasi jam lembur atau label kode (1 jam, 2 jam, MA, CT, P1, H, SD, SDR, dll)
-        if ($duration) {
-            $durationStr = trim((string)$duration);
-            $monthStr    = $tanggalAwal->format('Y-m');
-            $npkCocok    = [];
-            foreach ($dataLembur as $r) {
-                $raw = trim((string)$r->JUMLAH_JAM_LEMBUR);
-                if (is_numeric($durationStr) && is_numeric($raw)) {
-                    if ((float)$raw == (float)$durationStr) {
-                        $npkCocok[$r->NPK] = true;
-                    }
-                } elseif (!is_numeric($durationStr)) {
-                    $targetCode = strtoupper($durationStr);
-                    $rowCode    = strtoupper($raw);
-
-                    if ($rowCode === $targetCode) {
-                        $npkCocok[$r->NPK] = true;
-                    } elseif ($targetCode === 'BR' && !empty($r->TMK) && substr((string)$r->TMK, 0, 7) === $monthStr) {
-                        $npkCocok[$r->NPK] = true;
-                    } elseif ($targetCode === 'OUT' && !empty($r->TKK) && substr((string)$r->TKK, 0, 7) === $monthStr) {
-                        $npkCocok[$r->NPK] = true;
-                    }
-                }
-            }
-            $dataLembur = $dataLembur->whereIn('NPK', array_keys($npkCocok));
-        }
-
-        // ▸ LANGKAH 3: Ambil data hari libur nasional (cache 24 jam)
-        $hariLibur = Cache::remember('holidays_calendar', 86400, function () {
-            try {
-                $json = file_get_contents(storage_path('app/calendar.json'));
-                return json_decode($json, true) ?? [];
-            } catch (\Exception $e) {
-                return [];
-            }
-        });
-
-        // ▸ PRE-COMPUTE: Setup cache meta per tanggal untuk menghindari loop parsing DateTime
-        $dateMeta = [];
-        $prefixBulan = $tanggalAwal->format('Y-m');
-        $holidaysThisMonth = [];
-
-        for ($d = 1; $d <= $jumlahHari; $d++) {
-            $tglObj = Carbon::create($tanggalAwal->year, $tanggalAwal->month, $d);
-            $dateStr = $tglObj->format('Y-m-d');
-            $isWeekend = $tglObj->isWeekend();
-
-            $holidayData = $hariLibur[$dateStr] ?? null;
-            $isHoliday = false;
-            if ($holidayData && ($holidayData['holiday'] ?? false) === true) {
-                $summary = $holidayData['summary'] ?? [];
-                if (!str_contains(implode(' ', (array) $summary), 'Cuti')) {
-                    $isHoliday = true;
-                    $holidaysThisMonth[$d] = $summary;
-                }
-            }
-
-            $dateMeta[$dateStr] = [
-                'is_weekend' => $isWeekend,
-                'is_holiday' => $isHoliday,
-                'hari_kerja' => !$isWeekend,
-            ];
-        }
-
-        // Pre-compute days untuk perhitungan '_sum' per minggu
-        $validDaysPerWeek = [];
-        foreach ($rangeMinggu as $idx => $minggu) {
-            $validDays = [];
-            foreach ($minggu['days'] as $hari) {
-                $keyDate = $prefixBulan . '-' . str_pad($hari, 2, '0', STR_PAD_LEFT);
-                if (isset($dateMeta[$keyDate]) && !$dateMeta[$keyDate]['is_weekend'] && !$dateMeta[$keyDate]['is_holiday']) {
-                    $validDays[] = $keyDate;
-                }
-            }
-            $validDaysPerWeek['week_' . ($idx + 1) . '_sum'] = $validDays;
-        }
-
-        // ▸ LANGKAH 4: Pivot data — satu row per karyawan (NPK)
-        $hasilPivot = $dataLembur->groupBy('NPK')->map(function ($grupKaryawan) use ($dateMeta, $validDaysPerWeek, $jumlahHari, $prefixBulan) {
-
-            $employee = $grupKaryawan->first();
-            $row = [
-                'NPK'            => $employee->NPK,
-                'NAMA_KARYAWAN'  => $employee->NAMA_KARYAWAN,
-                'BAGIAN'         => $employee->BAGIAN,
-            ];
-
-            $jumlahHariLembur = 0;
-            $totalJamLebih    = 0;
-            $jumlahHariLebih  = 0;
-            $totalKehadiran   = 0;
-            $lemburKhusus     = 0;
-            $lemburKarakter   = [];
-
-            $tmkDate = !empty($employee->TMK) ? \Carbon\Carbon::parse($employee->TMK)->format('Y-m-d') : null;
-            $tkkDate = !empty($employee->TKK) ? \Carbon\Carbon::parse($employee->TKK)->format('Y-m-d') : null;
-
-            for ($d = 1; $d <= $jumlahHari; $d++) {
-                $tglStr = $prefixBulan . '-' . str_pad($d, 2, '0', STR_PAD_LEFT);
-                if ($tmkDate && $tglStr < $tmkDate) {
-                    $row[$tglStr] = 'BR';
-                    $lemburKarakter['BR'] = ($lemburKarakter['BR'] ?? 0) + 1;
-                } elseif ($tkkDate && $tglStr >= $tkkDate) {
-                    $row[$tglStr] = 'OUT';
-                    $lemburKarakter['OUT'] = ($lemburKarakter['OUT'] ?? 0) + 1;
-                }
-            }
-
-            // ── Kalkulasi hanya dalam SATU loop tiap karyawan untuk performance ──
-            foreach ($grupKaryawan as $record) {
-                $tglValue = $record->OVERTIME_DATE;
-                $tglStr   = $tglValue instanceof \DateTimeInterface ? $tglValue->format('Y-m-d') : substr((string)$tglValue, 0, 10);
-
-                if (isset($row[$tglStr]) && ($row[$tglStr] === 'BR' || $row[$tglStr] === 'OUT')) {
-                    continue;
-                }
-
-                $jamLembur = $record->JUMLAH_JAM_LEMBUR;
-                $row[$tglStr] = $jamLembur;
-
-                $meta      = $dateMeta[$tglStr] ?? ['is_weekend' => false, 'is_holiday' => false, 'hari_kerja' => true];
-                $isWeekend = $meta['is_weekend'];
-                $isHoliday = $meta['is_holiday'];
-                $hariKerja = $meta['hari_kerja'];
-
-                if (is_numeric($jamLembur)) {
-                    $jamLemburFloat = (float) $jamLembur;
-
-                    // Lembur Resmi
-                    if ($hariKerja && !$isHoliday && $jamLemburFloat >= 1 && $jamLemburFloat <= 8) {
-                        $jumlahHariLembur++;
-                        if ($jamLemburFloat > 1) {
-                            $totalJamLebih += $jamLemburFloat;
-                            $jumlahHariLebih++;
-                        }
-                    }
-
-                    // Hitung jika jam lembur 0.5
-                    if ($jamLemburFloat == 0.5) {
-                        $jumlahHariLembur = $jumlahHariLembur + 0.5;
-                    }
-
-                    // Lembur Khusus
-                    if (($isWeekend || $isHoliday)) {
-                        $lemburKhusus += $jamLemburFloat;
-                    }
-
-                    // Total Kehadiran
-                    if ($hariKerja && !$isHoliday) {
-                        $totalKehadiran++;
-                    }
-                } else {
-                    // Total Kehadiran jika jam lembur string kosong atau null
-                    if (($jamLembur === null || $jamLembur === '') && $hariKerja && !$isHoliday) {
-                        $totalKehadiran++;
-                    }
-
-                    // Hitung Kode Karakter (CT, MA, dll)
-                    $kode = strtoupper(trim((string) $jamLembur));
-                    if ($kode !== '') {
-                        $lemburKarakter[$kode] = ($lemburKarakter[$kode] ?? 0) + 1;
-                    }
-                }
-            }
-
-            foreach ($lemburKarakter as $kode => $count) {
-                $row[$kode] = ($row[$kode] ?? 0) + $count;
-            }
-
-            $jamEkstra = $totalJamLebih - $jumlahHariLebih;
-
-            // ── Hitung Total Lembur Per Minggu ──
-            foreach ($validDaysPerWeek as $weekKey => $validDays) {
-                $totalMinggu = 0;
-                foreach ($validDays as $dateKey) {
-                    if (isset($row[$dateKey]) && is_numeric($row[$dateKey])) {
-                        $totalMinggu += (float) $row[$dateKey];
-                    }
-                }
-                $row[$weekKey] = $totalMinggu;
-            }
-
-            // ── Isi kolom summary ──
-            $row['total_kehadiran'] = $totalKehadiran;
-            $row['1']               = $jumlahHariLembur;
-            $row['2']               = $jamEkstra;
-            $row['total']           = $jumlahHariLembur + $jamEkstra;
-            $row['lembur_khusus']   = $lemburKhusus;
-
-            return $row;
-        })->sortBy('NPK')->sortBy('BAGIAN')->values();
+        $hasil = OvertimeCalendarData::bangun(
+            $bulan,
+            $request->input('duration'),
+            $request->input('dept_group')
+        );
 
         return response()->json([
-            'data'     => $hasilPivot,
-            'weeks'    => $metaMinggu,
-            'holidays' => $holidaysThisMonth,
+            'data'     => $hasil['data'],
+            'weeks'    => $hasil['weeks'],
+            'holidays' => $hasil['holidays'],
         ]);
     }
 
+    /**
+     * Unduh kalender lembur sebagai Excel.
+     *
+     * Isi file memakai OvertimeCalendarData — sumber data yang sama dengan
+     * tampilan /overtime/calendar — sehingga kolom, urutan baris, dan angka
+     * summary selalu identik dengan yang terlihat di layar.
+     */
     public function exportCalendar(Request $request)
     {
-        $date = $request->input('date');
-        $type = $request->input('type', 'all');
+        $bulan = $request->input('month') ?: $request->input('date');
 
-        if (!$date) {
-            return redirect()->back()->with('error', 'Silahkan pilih tanggal.');
+        if (!$bulan) {
+            return redirect()->back()->with('error', 'Silahkan pilih bulan.');
         }
 
-        if (!in_array($type, ['sewing', 'non_sewing', 'staff', 'all'])) {
+        try {
+            $bulan = Carbon::parse($bulan)->format('Y-m');
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Bulan tidak valid.');
+        }
+
+        // type (nama lama) dan dept_group (dari halaman kalender) sama-sama diterima
+        $deptGroup = $request->input('dept_group', $request->input('type', 'all')) ?: 'all';
+        if (!in_array($deptGroup, ['sewing', 'non_sewing', 'staff', 'all'], true)) {
             return redirect()->back()->with('error', 'Silahkan pilih tipe export.');
         }
 
-        // Ambil bulan dari input date (bisa format Y-m-d atau Y-m)
-        $month = Carbon::parse($date)->format('Y-m');
+        $duration = $request->input('duration');
+        $duration = ($duration === null || trim((string) $duration) === '') ? null : trim((string) $duration);
+        if ($duration !== null) {
+            $kodeSah = ['MA', 'CT', 'P1', 'H', 'SD', 'BR', 'OUT', 'SDR'];
+            $angkaSah = is_numeric($duration) && (float) $duration >= 0 && (float) $duration <= 24;
+            if (!$angkaSah && !in_array(strtoupper($duration), $kodeSah, true)) {
+                return redirect()->back()->with('error', 'Filter durasi tidak dikenal.');
+            }
+        }
 
-        $filename = 'overtime_calendar_' . $type . '_' . $month . '.xlsx';
+        $namaBerkas = 'overtime_calendar_' . $deptGroup . '_' . $bulan
+            . ($duration !== null ? '_' . strtolower($duration) : '')
+            . '.xlsx';
 
         return Excel::download(
-            new OvertimeCalendarExport($month, $type),
-            $filename
+            new OvertimeCalendarExport($bulan, $deptGroup, $duration),
+            $namaBerkas
         );
     }
 

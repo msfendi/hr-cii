@@ -7,6 +7,7 @@ use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\AttendanceFingerController;
 use App\Http\Controllers\BiodataController;
 use App\Http\Controllers\BiodataManageController;
+use App\Http\Controllers\BiodataMutasiController;
 use App\Http\Controllers\FaceAttendanceController;
 use App\Http\Controllers\FaceAttendanceAdminController;
 use App\Http\Controllers\FaceAttendanceLogController;
@@ -239,6 +240,10 @@ Route::group(['middleware' => 'auth'], function () {
     Route::post('/biodata/manage/update/{NPK}', [BiodataManageController::class, 'update'])->name('biodata.manage.update')->middleware(['auth', 'permission']);
     Route::post('/biodata/manage/update-photo/{NPK}', [BiodataManageController::class, 'updatePhoto'])->name('biodata.manage.update-photo')->middleware(['auth', 'permission']);
     Route::post('/biodata/manage/exit/{NPK}', [BiodataManageController::class, 'exit'])->name('biodata.manage.exit')->middleware(['auth', 'permission']);
+
+    // BIODATA MUTASI (Management > Biodata Mutasi: karyawan yang dimutasi antar cabang)
+    Route::get('/biodata-mutasi/index', [BiodataMutasiController::class, 'index'])->name('biodata-mutasi.index')->middleware(['auth', 'permission']);
+    Route::get('/biodata-mutasi/get-data', [BiodataMutasiController::class, 'getData'])->name('biodata-mutasi.get-data')->middleware(['auth', 'permission']);
 
 
 

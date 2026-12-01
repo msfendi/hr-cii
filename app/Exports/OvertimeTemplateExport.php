@@ -30,7 +30,7 @@ class OvertimeTemplateExport implements FromCollection, WithHeadings, WithMappin
         //     ->select('BIODATA.NPK', 'BIODATA.NAMA_KARYAWAN', 'BIODATA.BAG', 'PKWT.TMK', 'DEPT.DEPARTEMENT', 'DEPT.IS_SEWING', 'BIODATA.ID_DEPT', 'BIODATA.STATUS', 'BIODATA.IS_STAFF')
         //     ->where('BIODATA.STATUS', 'A');
 
-        $query = DB::connection('cii')->table('PKWT')
+        $query = \App\Support\CompanyQuery::table('PKWT')
             ->leftJoin(
                 DB::raw('(SELECT NPK, NAMA_KARYAWAN, ID_DEPT, STATUS, IS_STAFF FROM BIODATA UNION SELECT NPK, NAMA_KARYAWAN, ID_DEPT, STATUS, IS_STAFF FROM BIODATA_KELUAR) AS BIO'),
                 'PKWT.NPK',
