@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -39,12 +40,16 @@ class LeaveTypes extends Model
         'gender_type',
         'count_calendar_days',
         'max_requests',
+        'duration_months',
+        'duration_extra_days',
     ];
 
     protected $casts = [
         'is_active'           => 'boolean',
         'count_calendar_days' => 'boolean',
         'max_requests'        => 'integer',
+        'duration_months'     => 'integer',
+        'duration_extra_days' => 'integer',
     ];
 
     public function reasons()
@@ -76,6 +81,63 @@ class LeaveTypes extends Model
     public function countsCalendarDays(): bool
     {
         return (bool) $this->count_calendar_days;
+    }
+
+    /**
+     * Apakah jangka waktu cuti ini berbasis bulan, bukan jumlah hari.
+     *
+     * Contoh: Cuti Melahirkan = 3 bulan, Cuti Keguguran = 1 bulan 15 hari.
+     * Untuk jenis ini `default_days` bukan batas yang benar, karena "3 bulan"
+     * berjalan 89-92 hari tergantung bulan yang dilalui (Februari 28 hari).
+     */
+    public function isMonthBased(): bool
+    {
+        return (int) ($this->duration_months ?? 0) > 0;
+    }
+
+    /**
+     * Label jangka waktu untuk tampilan, mis. "3 bulan" atau "1 bulan 15 hari".
+     */
+    public function durationLabel(): string
+    {
+        if (!$this->isMonthBased()) {
+            return (int) $this->default_days . ' hari';
+        }
+
+        $parts  = [];
+        $months = (int) $this->duration_months;
+        $extra  = (int) ($this->duration_extra_days ?? 0);
+
+        if ($months > 0) {
+            $parts[] = $months . ' bulan';
+        }
+
+        if ($extra > 0) {
+            $parts[] = $extra . ' hari';
+        }
+
+        return implode(' ', $parts);
+    }
+
+    /**
+     * Tanggal selesai maksimum untuk pengajuan yang mulai pada $start.
+     *
+     * Inclusive: "3 bulan" dari 6 Nov 2026 berakhir 5 Feb 2027.
+     * `addMonthsNoOverflow` dipakai supaya 31 Jan + 3 bulan tidak melewati
+     * batas bulan (jatuh 30 Apr, bukan 1 Mei).
+     *
+     * Null kalau jenis cuti ini tidak berbasis bulan.
+     */
+    public function expectedEndDate(Carbon $start): ?Carbon
+    {
+        if (!$this->isMonthBased()) {
+            return null;
+        }
+
+        return $start->copy()
+            ->addMonthsNoOverflow((int) $this->duration_months)
+            ->addDays((int) ($this->duration_extra_days ?? 0))
+            ->subDay();
     }
 
     /**
@@ -136,6 +198,10 @@ class LeaveTypes extends Model
     /**
      * Batas maksimal hari dalam SATU pengajuan untuk jenis cuti non-saldo.
      * Nilai 0 berarti tanpa batas (unlimited).
+     *
+     * Catatan: untuk jenis cuti berbasis bulan ({@see self::isMonthBased()}),
+     * nilai ini BUKAN batas yang berlaku — pakai {@see self::expectedEndDate()}.
+     * Kolom `default_days` sengaja dibiarkan apa adanya untuk laporan lama.
      */
     public function maxDaysPerRequest(): int
     {

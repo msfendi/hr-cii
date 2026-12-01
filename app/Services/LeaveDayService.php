@@ -174,6 +174,11 @@ class LeaveDayService
      */
     public function maxEndDate(LeaveTypes $type, Carbon $start, int $maxDays): ?Carbon
     {
+        // Jenis cuti berbasis bulan: batasnya tanggal, bukan jumlah hari.
+        if ($type->isMonthBased()) {
+            return $type->expectedEndDate($start);
+        }
+
         if ($maxDays <= 0) {
             return null;
         }

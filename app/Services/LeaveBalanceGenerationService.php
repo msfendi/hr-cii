@@ -197,15 +197,23 @@ class LeaveBalanceGenerationService
 
         $year = $year ?? (int) date('Y');
 
-        // Ambil jenis cuti berbasis saldo (cuti tahunan saja)
+        // Saldo cuti NON-TAHUNAN saja.
+        //
+        // Cuti selain tahunan adalah hak yang berlaku sejak karyawan bergabung
+        // (menikah, melahirkan, kedukaan, dst) dan dipakai API mobile sebagai
+        // sumber jatah per pengajuan — jadi barisnya harus ada sejak hari
+        // pertama, tanpa menunggu masa kerja.
+        //
+        // Cuti Tahunan SENGAJA dikecualikan: jatahnya lahir dari anniversary
+        // masa kerja dan dibuat oleh command `leave:generate-daily`.
         $leaveTypes = LeaveTypes::where('is_active', true)->get()->filter(function ($type) {
-            return $type->usesBalance();
+            return !$type->usesBalance();
         });
 
         if ($leaveTypes->isEmpty()) {
             return [
                 'success' => true,
-                'message' => 'Tidak ada jenis cuti berbasis saldo yang aktif',
+                'message' => 'Tidak ada jenis cuti non-tahunan yang aktif',
                 'created' => 0,
                 'skipped' => 0,
             ];
@@ -257,7 +265,7 @@ class LeaveBalanceGenerationService
                     'old_values'     => null,
                     'new_values'     => [
                         'action'         => 'generate_leave_balances_employee',
-                        'description'    => "Auto-generate saldo cuti tahunan untuk NPK $npk",
+                        'description'    => "Auto-generate saldo cuti non-tahunan untuk NPK $npk",
                         'npk'            => $npk,
                         'year'           => $year,
                         'created_count'  => $created,
@@ -331,7 +339,7 @@ class LeaveBalanceGenerationService
                 'old_values'     => null,
                 'new_values'     => [
                     'action'          => 'generate_non_annual_all_active_employees',
-                    'description'     => "Batch generate saldo cuti tahunan seluruh karyawan aktif tahun $year",
+                    'description'     => "Batch generate saldo cuti non-tahunan seluruh karyawan aktif tahun $year",
                     'year'            => $year,
                     'employees_count' => $employees->count(),
                     'created_count'   => $totalCreated,

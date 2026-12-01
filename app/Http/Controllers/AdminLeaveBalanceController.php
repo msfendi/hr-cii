@@ -80,6 +80,8 @@ class AdminLeaveBalanceController extends Controller
                 'type_name'     => $type->name,
                 'code'          => $type->code,
                 'default_days'  => $type->default_days,           // Jatah resmi dari leave_types
+                'duration_label' => $type->durationLabel(),       // "3 bulan" untuk cuti berbasis bulan
+                'is_month_based' => $type->isMonthBased(),
                 'used_days'     => $rec ? $rec->used_days : 0,    // Hari terpakai
                 'remained_days' => $rec ? $rec->remained_days : 0, // Sisa aktual dari leave_balances
                 'uses_balance'  => $type->usesBalance(),          // Hanya cuti tahunan yang memakai saldo

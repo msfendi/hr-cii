@@ -19,7 +19,7 @@ class GenerateEmployeeLeaveBalances extends Command
      *
      * @var string
      */
-    protected $description = 'Generate saldo cuti tahunan (berbasis saldo) untuk karyawan';
+    protected $description = 'Generate saldo cuti non-tahunan untuk karyawan';
 
     /**
      * Execute the console command.

@@ -861,7 +861,7 @@
                                                                                     style="font-size: 0.74rem;">
                                                                                     <span class="badge px-2 py-1 font-weight-bold"
                                                                                         style="background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; border-radius: 20px; font-size: 0.7rem; white-space: nowrap;">
-                                                                                        {{ $type->isUnlimited() ? 'Tanpa Batas' : 'maks. ' . $type->maxDaysPerRequest() . ' hari' }}
+                                                                                        {{ $type->isUnlimited() ? 'Tanpa Batas' : ($type->isMonthBased() ? $type->durationLabel() : 'maks. ' . $type->maxDaysPerRequest() . ' hari') }}
                                                                                     </span>
 
                                                                                     <span>
@@ -927,7 +927,7 @@
                                                                                     style="font-size: 0.74rem;">
                                                                                     <span class="badge px-2 py-1 font-weight-bold"
                                                                                         style="background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; border-radius: 20px; font-size: 0.7rem; white-space: nowrap;">
-                                                                                        {{ $personalLeaveType->isUnlimited() ? 'Tanpa Batas' : 'maks. ' . $personalLeaveType->maxDaysPerRequest() . ' hari' }}
+                                                                                        {{ $personalLeaveType->isUnlimited() ? 'Tanpa Batas' : ($personalLeaveType->isMonthBased() ? $personalLeaveType->durationLabel() : 'maks. ' . $personalLeaveType->maxDaysPerRequest() . ' hari') }}
                                                                                     </span>
                                                                                 </div>
                                                                             </div>
@@ -1079,6 +1079,9 @@
                     'required_days'        => $t->requiresExactDays() ? $t->maxDaysPerRequest() : null,
                     // batas jumlah tanggal (0 = batas diambil dari server, mis. sisa saldo cuti tahunan)
                     'max_days'             => $t->requiresExactDays() ? $t->maxDaysPerRequest() : 0,
+                    // jenis cuti berbasis bulan: batasnya tanggal selesai, bukan jumlah hari
+                    'month_based'          => $t->isMonthBased(),
+                    'duration_label'       => $t->durationLabel(),
                     // rentang maksimum dari tanggal pertama (null = tanpa batas)
                     'window_days'          => $t->requiresDateWindow() ? $t->dateWindowDays() : null,
                     'max_requests'         => $quota['max'],

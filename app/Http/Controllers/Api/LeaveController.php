@@ -461,7 +461,7 @@ class LeaveController extends Controller
      *
      * @queryParam year integer optional  Tahun saldo cuti (default: tahun berjalan). Example: 2026
      */
-    public function getBalance(Request $request)
+    public function getBalance(Request $request, LeaveRuleService $leaveRuleService)
     {
         try {
             $user = $request->user();
@@ -520,6 +520,10 @@ class LeaveController extends Controller
                     'uses_custom_dates'    => $type->usesCustomDates(),
                     'unlimited'            => $type->isUnlimited(),
                     'max_days_per_request' => $type->maxDaysPerRequest(),
+                    'is_month_based'       => $type->isMonthBased(),
+                    'duration_months'      => $type->duration_months,
+                    'duration_extra_days'  => $type->duration_extra_days,
+                    'duration_label'       => $type->durationLabel(),
                     'required_days'        => $type->requiresExactDays() ? $type->maxDaysPerRequest() : null,
                     'window_days'          => $type->requiresDateWindow() ? $type->dateWindowDays() : null,
                     'max_requests'         => $quota['max'],
@@ -596,6 +600,10 @@ class LeaveController extends Controller
                         'uses_custom_dates'   => $type->usesCustomDates(),
                         'unlimited'           => $type->isUnlimited(),
                         'max_days_per_request' => $type->maxDaysPerRequest(),
+                        'is_month_based'      => $type->isMonthBased(),
+                        'duration_months'     => $type->duration_months,
+                        'duration_extra_days' => $type->duration_extra_days,
+                        'duration_label'      => $type->durationLabel(),
                         'required_days'       => $type->requiresExactDays() ? $type->maxDaysPerRequest() : null,
                         'window_days'         => $type->requiresDateWindow() ? $type->dateWindowDays() : null,
                         'max_requests'        => $type->maxRequests(),

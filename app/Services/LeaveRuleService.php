@@ -106,13 +106,29 @@ class LeaveRuleService
         // ── Aturan 2b: mode rentang (melahirkan/keguguran) dibatasi maksimal
         //    jumlah hari kalender sesuai jatah jenis cuti ──
         if (!$type->usesCustomDates() && !$type->isUnlimited()) {
-            $maxDays = $type->maxDaysPerRequest();
+            if ($type->isMonthBased()) {
+                // Jangka waktu dihitung dari bulan, bukan jumlah hari: "3 bulan"
+                // bisa 89-92 hari tergantung bulan yang dilalui. Boleh lebih
+                // pendek (mis. berhenti lebih cepat), tapi tidak boleh lewat.
+                $maxEnd = $type->expectedEndDate($start);
 
-            if ($totalDays > $maxDays) {
-                return $this->fail(
-                    $type,
-                    "Jumlah hari ({$totalDays} hari) melebihi batas maksimal {$maxDays} hari untuk jenis cuti {$type->name}."
-                );
+                if ($maxEnd && $end->gt($maxEnd)) {
+                    return $this->fail(
+                        $type,
+                        "Jangka waktu {$type->name} adalah {$type->durationLabel()} "
+                        . "({$start->format('d-m-Y')} s/d {$maxEnd->format('d-m-Y')}). "
+                        . "Tanggal selesai yang dipilih: {$end->format('d-m-Y')}."
+                    );
+                }
+            } else {
+                $maxDays = $type->maxDaysPerRequest();
+
+                if ($totalDays > $maxDays) {
+                    return $this->fail(
+                        $type,
+                        "Jumlah hari ({$totalDays} hari) melebihi batas maksimal {$maxDays} hari untuk jenis cuti {$type->name}."
+                    );
+                }
             }
         }
 

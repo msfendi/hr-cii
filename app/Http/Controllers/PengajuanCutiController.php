@@ -9,7 +9,6 @@ use App\Models\Holiday;
 use App\Models\LeaveBalances;
 use App\Models\LeaveRequest;
 use App\Models\LeaveTypes;
-use App\Services\EmployeeActiveStatusService;
 use App\Services\FaceRecognitionService;
 use App\Services\ApprovalWa\ApprovalWebhookTrigger;
 use App\Services\LeaveDayService;
@@ -202,16 +201,6 @@ class PengajuanCutiController extends Controller
             return redirect()->route('pengajuan-cuti.login');
         }
 
-        // Karyawan yang sudah keluar (PKWT.TKK terisi) tidak boleh membuka form cuti.
-        $statusKaryawan = EmployeeActiveStatusService::check((string) $npk);
-        if (! ($statusKaryawan['active'] ?? true)) {
-            Alert::error('Tidak Dapat Mengakses', EmployeeActiveStatusService::inactiveMessage(
-                $statusKaryawan['nama'] ?? null,
-                $statusKaryawan['tkk'] ?? null
-            ));
-            return redirect()->route('pengajuan-cuti.login');
-        }
-
         $employee = DB::connection('cii')
                 ->table('BIODATA')
                 ->join('DEPT', 'BIODATA.ID_DEPT', '=', 'DEPT.ID_DEPT')
@@ -307,16 +296,6 @@ class PengajuanCutiController extends Controller
             $employee = Biodata::where('NPK', $request->npk)->first();
             if (!$employee) {
                 Alert::error('Error', 'Employee not found.');
-                return back();
-            }
-
-            // Karyawan yang sudah keluar (PKWT.TKK terisi) tidak boleh mengirim pengajuan cuti.
-            $statusKaryawan = EmployeeActiveStatusService::check((string) $request->npk);
-            if (! ($statusKaryawan['active'] ?? true)) {
-                Alert::error('Tidak Dapat Mengakses', EmployeeActiveStatusService::inactiveMessage(
-                    $statusKaryawan['nama'] ?? null,
-                    $statusKaryawan['tkk'] ?? null
-                ));
                 return back();
             }
 
@@ -520,6 +499,9 @@ class PengajuanCutiController extends Controller
                         'custom_dates'      => $leaveData['custom_dates']
                             ? json_encode($leaveData['custom_dates'])
                             : null,
+                        // Group approval yang dipakai — dipakai untuk menyinkronkan
+                        // pengajuan ini kalau master approval berubah.
+                        'rules_id'          => $selectedGroup?->id,
                     ]);
                 }
 
@@ -646,9 +628,15 @@ class PengajuanCutiController extends Controller
             $remained = $leaveType->isUnlimited() ? 0 : $leaveType->maxDaysPerRequest();
             $used = 0;
             $isNegativeLeave = false;
-            $keterangan = $leaveType->isUnlimited()
-                ? "{$leaveType->name} tidak memiliki batas hari per pengajuan."
-                : "Batas maksimal pengajuan {$leaveType->name}: {$remained} hari per pengajuan";
+
+            if ($leaveType->isMonthBased()) {
+                // Jenis cuti berbasis bulan: batasnya jangka waktu, bukan jumlah hari.
+                $keterangan = "Jangka waktu {$leaveType->name}: {$leaveType->durationLabel()} per pengajuan.";
+            } else {
+                $keterangan = $leaveType->isUnlimited()
+                    ? "{$leaveType->name} tidak memiliki batas hari per pengajuan."
+                    : "Batas maksimal pengajuan {$leaveType->name}: {$remained} hari per pengajuan";
+            }
         }
 
         if ($quota['max'] !== null) {
@@ -672,8 +660,9 @@ class PengajuanCutiController extends Controller
                 $maxDates = $leaveType->maxDaysPerRequest();
                 $requiredDates = $leaveType->requiresExactDays() ? $leaveType->maxDaysPerRequest() : null;
             }
-        } elseif ($startDate && $remained > 0 && !$isNegativeLeave) {
-            // Mode rentang (melahirkan/keguguran): batas tanggal selesai
+        } elseif ($startDate && !$isNegativeLeave) {
+            // Mode rentang (melahirkan/keguguran): batas tanggal selesai.
+            // Jenis berbasis bulan menghitung batas dari bulan, bukan $remained.
             $maxEnd = $leaveDayService->maxEndDate($leaveType, Carbon::parse($startDate), $remained);
             $maxEndDate = $maxEnd ? $maxEnd->format('Y-m-d') : null;
         }
@@ -689,6 +678,8 @@ class PengajuanCutiController extends Controller
             'is_negative_leave'  => $isNegativeLeave,
             'negative_leave'     => $balance ? (int) ($balance->negative_leave ?? 0) : 0,
             'max_end_date'       => $isNegativeLeave ? null : $maxEndDate,
+            'is_month_based'     => $leaveType->isMonthBased(),
+            'duration_label'     => $leaveType->durationLabel(),
             'max_dates'          => $maxDates,
             'required_dates'     => $requiredDates,
             'window_days'        => $leaveType->requiresDateWindow() ? $leaveType->dateWindowDays() : null,
@@ -758,9 +749,12 @@ class PengajuanCutiController extends Controller
                 ->where('year', date('Y'))
                 ->first();
 
-            // Ambil daftar semua approver untuk token ini
+            // Ambil daftar semua approver untuk token ini.
+            // Baris void/cancelled (mis. levelnya dihapus dari Manage Approval)
+            // tidak ditampilkan — chain efektifnya saja.
             $allApprovers = LeaveRequest::where('token', $req->token)
-                ->where(function($q) {
+                ->where('status', '!=', 'cancelled')
+                ->where(function ($q) {
                     $q->whereNull('void')->orWhere('void', '!=', 'true');
                 })
                 ->orderBy('approval_level', 'asc')
@@ -768,6 +762,7 @@ class PengajuanCutiController extends Controller
 
             if ($allApprovers->isEmpty()) {
                 $allApprovers = LeaveRequest::where('token', $req->token)
+                    ->where('status', '!=', 'cancelled')
                     ->orderBy('approval_level', 'asc')
                     ->get();
             }
