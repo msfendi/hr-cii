@@ -93,15 +93,15 @@ class LeaveApprovalEffects
 
         $calendarPath = storage_path('app/calendar.json');
 
-        if (is_file($calendarPath)) {
-            $decoded = json_decode((string) file_get_contents($calendarPath), true);
+        // if (is_file($calendarPath)) {
+        //     $decoded = json_decode((string) file_get_contents($calendarPath), true);
 
-            if (is_array($decoded)) {
-                $holidays = array_keys(array_filter($decoded, function ($item) {
-                    return isset($item['holiday']) && $item['holiday'] === true;
-                }));
-            }
-        }
+        //     if (is_array($decoded)) {
+        //         $holidays = array_keys(array_filter($decoded, function ($item) {
+        //             return isset($item['holiday']) && $item['holiday'] === true;
+        //         }));
+        //     }
+        // }
 
         $startDate = Carbon::parse($leave->start_date);
         $endDate   = Carbon::parse($leave->end_date);
@@ -117,9 +117,9 @@ class LeaveApprovalEffects
             $dateString = $date->format('Y-m-d');
 
             // Lewati Sabtu, Minggu, atau Hari Libur Nasional
-            if ($dayOfWeek == 0 || $dayOfWeek == 6 || in_array($dateString, $holidays)) {
-                continue;
-            }
+            // if ($dayOfWeek == 0 || $dayOfWeek == 6 || in_array($dateString, $holidays)) {
+            //     continue;
+            // }
 
             Overtime::updateOrCreate(
                 [
