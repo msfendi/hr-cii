@@ -1185,6 +1185,9 @@ END AS special_overtime_hours
 
         $heatInsentifComponent = PayrollComponent::where('code', 'heat_insentif')->first();
         $heatInsentifFormula = json_decode($heatInsentifComponent->formula, true);
+        // Baris (NPK, role) heat insentif, sama dengan check() di controller.
+        $this->heatContext = [];
+        $heatEmployeeRows = $this->getHeatEmployeeRows($period, $npk);
 
         $sixsInsentifComponent = PayrollComponent::where('code', 'sixs_insentif')->first();
         $sixsInsentifFormula = $sixsInsentifComponent->formula;
@@ -2687,30 +2690,22 @@ END AS special_overtime_hours
                         }
                     } else if ($component->code === 'heat_insentif') {
 
-                        // Disamakan dengan HeatInsentifMasterController: sekali per role
-                        // yang benar-benar dimiliki NPK ini di heat_efficiencies periode
-                        // ini, lalu dijumlah (setara mergeInsentifByNpk di controller).
-                        $rolesForNpk = DB::table('heat_efficiencies')
-                            ->where('npk', $employee->NPK)
-                            ->where('period_id', $period->id)
-                            ->whereBetween('date', [$period->start_date, $period->end_date])
-                            // controller: hanya role yang ada di insentif_role_formulas
-                            // (joinSub irf di check()) yang dihitung.
-                            ->whereIn('role', DB::table('insentif_role_formulas')->select('role'))
-                            ->pluck('role')
-                            ->filter()
-                            ->unique();
-
+                        // Disamakan dengan HeatInsentifMasterController::check():
+                        // dihitung per baris (role) milik NPK ini, dibulatkan, yang
+                        // <= 0 dilewati, lalu dijumlah (mergeInsentifByNpk).
                         $amount = 0;
 
-                        foreach ($rolesForNpk as $roleForNpk) {
-                            // controller: bulatkan per (npk, role), skip <= 0,
-                            // baru dijumlah (mergeInsentifByNpk).
+                        $heatRows = $heatEmployeeRows->get(
+                            mb_strtoupper(trim((string) $employee->NPK)),
+                            collect()
+                        );
+
+                        foreach ($heatRows as $heatRow) {
                             $roleAmount = round((float) $this->calculateHeatFromController(
-                                $employee,
+                                $heatRow,
                                 $period,
                                 $heatInsentifFormula,
-                                $roleForNpk
+                                $heatRow->role
                             ), 0);
 
                             if ($roleAmount <= 0) continue;
@@ -3629,47 +3624,135 @@ END AS special_overtime_hours
 
     /*
     |--------------------------------------------------------------------------
-    | HEAT SEAL INSENTIF (DIPORT VERBATIM DARI HeatInsentifMasterController::
-    | calculateHeat). Dipanggil SEKALI PER (npk, role) — lihat catatan lengkap
-    | di GeneratePayrollProcessV2.php.
+    | HEAT SEAL INSENTIF (DISALIN DARI HeatInsentifMasterController)
+    | Isi method di bawah sama dengan controller. Yang berbeda hanya nama:
+    | calculateHeat() -> calculateHeatFromController()
+    | getInsentifByEfficiency() -> getHeatInsentifByEfficiency()
+    | (getInsentifByEfficiency() milik job tetap dipakai insentif lain).
     |--------------------------------------------------------------------------
     */
+    /*
+    |--------------------------------------------------------------------------
+    | DAFTAR BARIS HEAT (SAMA DENGAN HeatInsentifMasterController::check())
+    | Satu baris = satu (karyawan, TKK, role). Role diambil dari
+    | insentif_role_formulas, TKK hanya yang kosong / di dalam periode.
+    | Di-query sekali per run, lalu dikelompokkan per NPK.
+    |--------------------------------------------------------------------------
+    */
+    private function getHeatEmployeeRows($period, $npk = null)
+    {
+        $periodStart = $period->start_date;
+        $periodEnd   = $period->end_date;
+
+        $assignmentNpk = DB::table(DB::raw("
+        (
+            SELECT * FROM heat_efficiencies
+        ) he
+    "))->where('he.period_id', $period->id);
+
+
+        /*
+    |--------------------------------------------------------------------------
+    | EMPLOYEE SOURCE (TETAP SAMA LOGIC)
+    |--------------------------------------------------------------------------
+    */
+
+        $employeeBase = DB::connection('cii')
+            ->table('PKWT as p')
+
+            ->join(DB::raw("
+        (
+            SELECT NPK, NAMA_KARYAWAN, ID_DEPT, SECTION FROM BIODATA
+            UNION ALL
+            SELECT NPK, NAMA_KARYAWAN, ID_DEPT, SECTION FROM BIODATA_KELUAR
+        ) emp
+    "), 'p.NPK', '=', 'emp.NPK')
+
+            ->leftJoinSub($assignmentNpk, 'anpk', function ($join) {
+                $join->on('p.NPK', '=', 'anpk.npk');
+            })
+            ->leftJoin('DEPT as d', 'emp.ID_DEPT', '=', 'd.ID_DEPT')
+            ->joinSub(
+                DB::table('insentif_role_formulas')
+                    ->select('role')
+                    ->distinct(),
+                'irf',
+                function ($join) {
+                    $join->on('anpk.role', '=', 'irf.role');
+                }
+            )
+            ->where(function ($q) use ($periodStart, $periodEnd) {
+                $q->whereNull('p.TKK')
+                    ->orWhereBetween('p.TKK', [$periodStart, $periodEnd]);
+            })
+
+            ->select(
+                'p.NPK',
+                'emp.NAMA_KARYAWAN',
+                'p.TMK',
+                'p.TKK as tkk',
+                'emp.ID_DEPT',
+                'd.DEPARTEMENT as DEPARTEMENT',
+                'irf.role as role',
+                'emp.SECTION as SECTION'
+            );
+
+        return DB::connection('cii')
+            ->query()
+            ->fromSub($employeeBase, 'emp')
+            ->distinct()
+            ->when($npk, function ($query) use ($npk) {
+                $query->where('emp.NPK', $npk);
+            })
+            ->get()
+            ->groupBy(fn($row) => mb_strtoupper(trim((string) $row->NPK)));
+    }
+
+    private function getHeatInsentifByEfficiency($efficiency, $rules)
+    {
+        $rules = is_array($rules) ? $rules : [];
+        $efficiency = (float) $efficiency;
+
+        krsort($rules, SORT_NUMERIC);
+
+        foreach ($rules as $threshold => $value) {
+            if ($efficiency >= $threshold) {
+                return $value;
+            }
+        }
+
+        return 0;
+    }
+
     private function calculateHeatFromController($employee, $period, $formula, $role)
     {
         $amount = 0;
 
-        $tkkDate = !empty($employee->TKK)
-            ? Carbon::parse($employee->TKK)->format('Y-m-d')
+        /*
+        |--------------------------------------------------------------------------
+        | TKK (RESIGN DATE)
+        |--------------------------------------------------------------------------
+        */
+        $tkkDate = !empty($employee->tkk)
+            ? Carbon::parse($employee->tkk)->format('Y-m-d')
             : null;
 
-        $overtimes = DB::table('overtimes')
-            ->where('NPK', $employee->NPK)
-            ->whereBetween('OVERTIME_DATE', [
-                $period->start_date,
-                $period->end_date
-            ])
-            ->get()
-            ->keyBy(fn($o) => $o->OVERTIME_DATE);
+        /*
+        |--------------------------------------------------------------------------
+        | KONTEKS PERIODE (OPERATOR, DI-LOAD SEKALI PER PERIODE)
+        |--------------------------------------------------------------------------
+        */
+        $ctx = &$this->getHeatContext($period);
 
-        // NOTE: closure ini sengaja dibuat sama persis dengan controller
-        // (termasuk bug parameter-nya — lihat catatan di pesan).
-        $isValidOvertime = function ($date) use ($overtimes) {
-            if (!isset($overtimes[$date])) {
-                return true;
-            }
-            $lembur = $overtimes[$date]->JUMLAH_JAM_LEMBUR;
-            if ($lembur === null || $lembur === '') {
-                return true;
-            }
-            if (is_numeric($lembur)) {
-                return true;
-            }
-            return false;
-        };
-
-        // 🔹 PERBAIKAN (tim): assignment SELALU difilter per $role (sama seperti
-        // PadInsentifMasterController::calculatePad), jadi hasilnya
-        // deterministik dan tanggal role lain tidak ikut tercampur.
+        /*
+        |--------------------------------------------------------------------------
+        | LOAD ASSIGNMENT
+        |--------------------------------------------------------------------------
+        | Difilter berdasarkan $role yang sedang dihitung. Karyawan bisa punya
+        | lebih dari satu role dalam 1 periode, dan calculateHeat() dipanggil
+        | terpisah per (npk, role) dari check().
+        |--------------------------------------------------------------------------
+        */
         $assignments = DB::table('heat_efficiencies')
             ->where('npk', $employee->NPK)
             ->where('period_id', $period->id)
@@ -3677,123 +3760,179 @@ END AS special_overtime_hours
             ->whereBetween('date', [$period->start_date, $period->end_date])
             ->get();
 
+        /*
+        |--------------------------------------------------------------------------
+        | OPERATOR
+        |--------------------------------------------------------------------------
+        */
         if ($role === 'operator') {
             foreach ($assignments as $assignment) {
-                if ($tkkDate && $assignment->date >= $tkkDate) {
-                    continue;
-                }
-                if (!$isValidOvertime($assignment->npk, $assignment->date)) {
-                    continue;
-                }
-                $rate = $this->getInsentifByEfficiency($assignment->efficiency, $formula);
-                $amount += $rate * $assignment->piece;
-            }
-        } else {
-            /*
-            |--------------------------------------------------------------------------
-            | NON OPERATOR (SPV / LEADER / HELPER / ADMIN / REPAIR)
-            |--------------------------------------------------------------------------
-            | Disamakan dengan HeatInsentifMasterController::calculateHeat():
-            | non operator tidak dihitung per hari, tetapi dari RATA-RATA insentif
-            | operator per segmen tim (group|tim), lalu dikalikan faktor role
-            | (insentif_role_formulas, dept 'heat') lewat calculateRoleHeatInsentif().
-            |
-            |   1) TANPA TIM (tim kosong / 0)
-            |        total   = insentif SEMUA operator group tsb, hanya pada tanggal
-            |                  employee tersebut tanpa tim
-            |        pembagi = SEMUA operator unik group tsb dalam periode
-            |
-            |   2) TIM n (n >= 1)
-            |        total   = insentif operator ber-tim n, SELURUH periode
-            |        pembagi = operator unik ber-tim n
-            |
-            | Employee yang resign (TKK) hanya dihitung sampai sebelum tanggal TKK.
-            |--------------------------------------------------------------------------
-            */
 
-            // Semua operator pada periode ini (sekali query untuk semua segmen)
-            $periodOperators = DB::table('heat_efficiencies')
-                ->where('period_id', $period->id)
-                ->where('role', '=', 'operator')
-                ->get();
-
-            // SEGMEN MILIK EMPLOYEE (key: group|tim)
-            // tim kosong / 0 dianggap "tanpa tim" (null).
-            $segments = [];
-
-            foreach ($assignments as $assignment) {
+                $dateKey = $this->heatDateKey($assignment->date);
 
                 // CHECK RESIGN
-                if ($tkkDate && $assignment->date >= $tkkDate) {
+                if ($tkkDate && $dateKey >= $tkkDate) {
                     continue;
                 }
 
-                $group = ($assignment->group === null || $assignment->group === '')
-                    ? null
-                    : (string) $assignment->group;
-
-                $tim = $this->normalizeHeatTim($assignment->tim);
-
-                $segKey = (is_null($group) ? 'null' : $group) . '|' . (is_null($tim) ? 'null' : (string) $tim);
-
-                if (!isset($segments[$segKey])) {
-                    $segments[$segKey] = ['group' => $group, 'tim' => $tim, 'dates' => []];
-                }
-
-                $segments[$segKey]['dates'][$assignment->date] = true;
-            }
-
-            // HITUNG TIAP SEGMEN LALU JUMLAHKAN
-            // calculateRoleHeatInsentif() linear terhadap (total / jumlahOperator),
-            // jadi dipanggil per segmen lalu dijumlahkan.
-            foreach ($segments as $segment) {
-
-                $total = 0;
-                $npks  = [];
-
-                foreach ($periodOperators as $operator) {
-
-                    // OPERATOR PEMBANDING: group sama (group null = tanpa filter group)
-                    if (!is_null($segment['group']) && (string) $operator->group !== $segment['group']) {
-                        continue;
-                    }
-
-                    if (!$isValidOvertime($operator->npk, $operator->date)) {
-                        continue;
-                    }
-
-                    if (is_null($segment['tim'])) {
-                        // TANPA TIM: pembagi = semua operator group,
-                        // pembilang = hanya tanggal employee tanpa tim
-                        $npks[] = $operator->npk;
-
-                        if (!isset($segment['dates'][$operator->date])) {
-                            continue;
-                        }
-                    } else {
-                        // TIM n: hanya operator ber-tim n (periode penuh, s/d sebelum TKK)
-                        if ($this->normalizeHeatTim($operator->tim) !== $segment['tim']) {
-                            continue;
-                        }
-
-                        if ($tkkDate && $operator->date >= $tkkDate) {
-                            continue;
-                        }
-
-                        $npks[] = $operator->npk;
-                    }
-
-                    $rate = $this->getInsentifByEfficiency($operator->efficiency, $formula);
-                    $total += $rate * $operator->piece;
-                }
-
-                $amount += $this->calculateRoleHeatInsentif(
-                    $role,
-                    'heat',
-                    $total,
-                    collect($npks)->unique()->count()
+                $rate = $this->getHeatInsentifByEfficiency(
+                    $assignment->efficiency,
+                    $formula
                 );
+
+                $amount += $rate * $assignment->piece;
             }
+
+            return $amount;
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | NON OPERATOR (SPV / LEADER / HELPER / ADMIN / REPAIR)
+        |--------------------------------------------------------------------------
+        | Mengikuti Excel "INSENTIF PER PERSON": non operator tidak dihitung per
+        | hari, tetapi dari RATA-RATA insentif operator per segmen.
+        |
+        | Excel membagi periode menjadi dua rentang per group:
+        |   - SEBELUM tanggal pemisah  -> "TIM TIDAK DITULIS" (semua operator
+        |     dianggap satu kelompok)
+        |   - SETELAH tanggal pemisah  -> rata-rata per TIM
+        |
+        | Tanggal pemisah = tanggal pertama di mana group tsb punya lebih dari
+        | satu tim pada operatornya (tidak ada tanggal yang di-hardcode).
+        |
+        |   1) SEGMEN TANPA TIM
+        |        - baris employee sebelum tanggal pemisah, atau baris ber-tim
+        |          kosong/0, masuk segmen ini (nilai tim di DB pada rentang
+        |          sebelum pemisah diabaikan, karena di Excel "tim tidak ditulis")
+        |        - total   = insentif SEMUA operator group pada SELURUH tanggal
+        |                    rentang tsb (bukan hanya tanggal hadir employee,
+        |                    Excel tidak memprorata hari absen)
+        |        - pembagi = semua operator unik group
+        |
+        |   2) SEGMEN TIM n  (setelah tanggal pemisah)
+        |        - total   = insentif operator ber-tim n, setelah tanggal pemisah
+        |        - pembagi = operator unik ber-tim n
+        |        - tim operator = tim yang paling dominan setelah tanggal pemisah
+        |          (1 baris salah input tim tidak memindahkan operator)
+        |
+        | Rata-rata tiap segmen dikalikan faktor role (insentif_role_formulas,
+        | dept 'heat') lewat calculateRoleHeatInsentif(), lalu semua segmen
+        | dijumlahkan. Employee resign (TKK) hanya dihitung sampai sebelum TKK.
+        |--------------------------------------------------------------------------
+        */
+
+        /*
+        |--------------------------------------------------------------------------
+        | SEGMEN MILIK EMPLOYEE  (key: group|tim)
+        |--------------------------------------------------------------------------
+        */
+        $segments = [];
+
+        foreach ($assignments as $assignment) {
+
+            $dateKey = $this->heatDateKey($assignment->date);
+
+            // CHECK RESIGN
+            if ($tkkDate && $dateKey >= $tkkDate) {
+                continue;
+            }
+
+            $group = $this->normalizeHeatGroup($assignment->group);
+            $split = $this->getHeatSplitDate($ctx, $group);
+
+            $isPre = ($split !== null && $dateKey < $split);
+            $tim   = $isPre ? null : $this->normalizeHeatTim($assignment->tim);
+
+            $segKey = (is_null($group) ? 'null' : $group) . '|' . (is_null($tim) ? 'null' : (string) $tim);
+
+            if (!isset($segments[$segKey])) {
+                $segments[$segKey] = [
+                    'group' => $group,
+                    'tim'   => $tim,
+                    'pre'   => false,
+                    'post'  => false,
+                ];
+            }
+
+            if (is_null($tim)) {
+                $segments[$segKey][$isPre ? 'pre' : 'post'] = true;
+            }
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | HITUNG TIAP SEGMEN LALU JUMLAHKAN
+        |--------------------------------------------------------------------------
+        */
+        foreach ($segments as $segment) {
+
+            $group = $segment['group'];
+            $split = $this->getHeatSplitDate($ctx, $group);
+
+            $total = 0;
+            $npks  = [];
+
+            if (is_null($segment['tim'])) {
+
+                foreach ($ctx['operators'] as $operator) {
+
+                    if (!is_null($group) && $operator->group_key !== $group) {
+                        continue;
+                    }
+
+                    // pembagi: semua operator group
+                    $npks[$operator->npk] = true;
+
+                    $isPre = ($split !== null && $operator->date_key < $split);
+
+                    if (!($isPre ? $segment['pre'] : $segment['post'])) {
+                        continue;
+                    }
+
+                    if ($tkkDate && $operator->date_key >= $tkkDate) {
+                        continue;
+                    }
+
+                    $total += $this->getHeatInsentifByEfficiency($operator->efficiency, $formula)
+                        * $operator->piece;
+                }
+            } else {
+
+                $operatorTims = $this->getHeatOperatorTims($ctx, $group);
+
+                foreach ($ctx['operators'] as $operator) {
+
+                    if (!is_null($group) && $operator->group_key !== $group) {
+                        continue;
+                    }
+
+                    if (($operatorTims[$operator->npk] ?? null) !== (string) $segment['tim']) {
+                        continue;
+                    }
+
+                    // pembagi: semua operator ber-tim n (satu kolom di Excel)
+                    $npks[$operator->npk] = true;
+
+                    if ($split !== null && $operator->date_key < $split) {
+                        continue;
+                    }
+
+                    if ($tkkDate && $operator->date_key >= $tkkDate) {
+                        continue;
+                    }
+
+                    $total += $this->getHeatInsentifByEfficiency($operator->efficiency, $formula)
+                        * $operator->piece;
+                }
+            }
+
+            $amount += $this->calculateRoleHeatInsentif(
+                $role,
+                'heat',
+                $total,
+                count($npks)
+            );
         }
 
         return $amount;
@@ -3801,11 +3940,258 @@ END AS special_overtime_hours
 
     /*
     |--------------------------------------------------------------------------
-    | NORMALISASI KOLOM TIM (DIPORT VERBATIM DARI HeatInsentifMasterController)
+    | KONTEKS PERIODE (CACHE PER REQUEST)
+    |--------------------------------------------------------------------------
+    | Seluruh baris operator periode di-load SEKALI, lalu dipakai
+    | untuk semua employee (sebelumnya di-query ulang per employee per role).
+    |--------------------------------------------------------------------------
+    */
+
+    // pemisah "tim tidak ditulis" -> "per tim": tiap tim min. 2 operator pada
+    // hari itu, dan kondisi tsb bertahan min. 3 hari kerja berturut-turut
+    private const HEAT_SPLIT_MIN_OPERATORS = 2;
+    private const HEAT_SPLIT_SUSTAIN_DAYS  = 3;
+
+    private $heatContext = [];
+
+    private function &getHeatContext($period): array
+    {
+        if (isset($this->heatContext[$period->id])) {
+            return $this->heatContext[$period->id];
+        }
+
+        $operators = DB::table('heat_efficiencies')
+            ->where('period_id', $period->id)
+            ->where('role', 'operator')
+            ->get();
+
+        foreach ($operators as $operator) {
+            $operator->date_key  = $this->heatDateKey($operator->date);
+            $operator->group_key = $this->normalizeHeatGroup($operator->group);
+            $operator->tim_key   = $this->normalizeHeatTim($operator->tim);
+            $operator->efficiency = (float) $operator->efficiency;
+            $operator->piece      = (float) $operator->piece;
+        }
+
+        $this->heatContext[$period->id] = [
+            'operators' => $operators,
+            'split'     => [],
+            'tims'      => [],
+        ];
+
+        return $this->heatContext[$period->id];
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | TANGGAL PEMISAH "TIM TIDAK DITULIS" -> "PER TIM"
+    |--------------------------------------------------------------------------
+    | Tanggal pertama di mana operator group tsb terdiri dari > 1 tim.
+    | null = group tidak pernah punya lebih dari 1 tim (tidak ada pemisahan).
+    |--------------------------------------------------------------------------
+    */
+
+    private function getHeatSplitDate(array &$ctx, ?string $group): ?string
+    {
+        $key = is_null($group) ? '' : $group;
+
+        if (array_key_exists($key, $ctx['split'])) {
+            return $ctx['split'][$key];
+        }
+
+        // tanggal => [tim => [npk => true]]
+        $timsByDate = [];
+
+        foreach ($ctx['operators'] as $operator) {
+            if (!is_null($group) && $operator->group_key !== $group) {
+                continue;
+            }
+
+            if (is_null($operator->tim_key)) {
+                continue;
+            }
+
+            $timsByDate[$operator->date_key][(string) $operator->tim_key][$operator->npk] = true;
+        }
+
+        ksort($timsByDate);
+
+        $dates   = array_keys($timsByDate);
+        $isSplit = [];
+
+        foreach ($timsByDate as $tims) {
+            $bigTims = 0;
+
+            foreach ($tims as $npks) {
+                if (count($npks) >= self::HEAT_SPLIT_MIN_OPERATORS) {
+                    $bigTims++;
+                }
+            }
+
+            $isSplit[] = $bigTims > 1;
+        }
+
+        // Tanggal pertama yang "bertim banyak" DAN bertahan beberapa hari
+        // berturut-turut. Baris salah input di tanggal awal tidak dianggap pemisah.
+        $split = null;
+        $count = count($dates);
+
+        for ($i = 0; $i < $count; $i++) {
+            if (!$isSplit[$i]) {
+                continue;
+            }
+
+            $sustained = true;
+
+            for ($j = $i; $j < min($i + self::HEAT_SPLIT_SUSTAIN_DAYS, $count); $j++) {
+                if (!$isSplit[$j]) {
+                    $sustained = false;
+                    break;
+                }
+            }
+
+            if ($sustained) {
+                $split = (string) $dates[$i];
+                break;
+            }
+        }
+
+        return $ctx['split'][$key] = $split;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | TIM TIAP OPERATOR (SETELAH TANGGAL PEMISAH)
+    |--------------------------------------------------------------------------
+    | Tim dominan (jumlah baris terbanyak, seri -> tanggal terakhir). Di Excel
+    | 1 operator = 1 kolom = 1 tim, jadi 1 baris salah input tim tidak boleh
+    | memindahkan operator ke tim lain / menambah jumlah operator.
+    |--------------------------------------------------------------------------
+    */
+
+    private function getHeatOperatorTims(array &$ctx, ?string $group): array
+    {
+        $key = is_null($group) ? '' : $group;
+
+        if (isset($ctx['tims'][$key])) {
+            return $ctx['tims'][$key];
+        }
+
+        $split = $this->getHeatSplitDate($ctx, $group);
+        $stat  = [];
+
+        foreach ($ctx['operators'] as $operator) {
+            if (!is_null($group) && $operator->group_key !== $group) {
+                continue;
+            }
+
+            if (is_null($operator->tim_key)) {
+                continue;
+            }
+
+            if ($split !== null && $operator->date_key < $split) {
+                continue;
+            }
+
+            $tim = (string) $operator->tim_key;
+
+            if (!isset($stat[$operator->npk][$tim])) {
+                $stat[$operator->npk][$tim] = ['count' => 0, 'last' => ''];
+            }
+
+            $stat[$operator->npk][$tim]['count']++;
+
+            if ($operator->date_key > $stat[$operator->npk][$tim]['last']) {
+                $stat[$operator->npk][$tim]['last'] = $operator->date_key;
+            }
+        }
+
+        $result = [];
+
+        foreach ($stat as $npk => $tims) {
+            $bestTim = null;
+            $best    = null;
+
+            foreach ($tims as $tim => $info) {
+                if (
+                    $best === null
+                    || $info['count'] > $best['count']
+                    || ($info['count'] === $best['count'] && $info['last'] > $best['last'])
+                ) {
+                    $best    = $info;
+                    $bestTim = (string) $tim;
+                }
+            }
+
+            $result[$npk] = $bestTim;
+        }
+
+        /*
+        | Operator yang TIDAK punya baris setelah tanggal pemisah (mis. pindah
+        | jadi helper, atau berhenti produksi) tetap satu kolom di Excel, jadi
+        | tetap dihitung di pembagi tim-nya, memakai tim dominan sebelum
+        | tanggal pemisah.
+        */
+        if ($split !== null) {
+            $before = [];
+
+            foreach ($ctx['operators'] as $operator) {
+                if (!is_null($group) && $operator->group_key !== $group) {
+                    continue;
+                }
+
+                if (is_null($operator->tim_key) || $operator->date_key >= $split) {
+                    continue;
+                }
+
+                if (isset($result[$operator->npk])) {
+                    continue;
+                }
+
+                $tim = (string) $operator->tim_key;
+                $before[$operator->npk][$tim] = ($before[$operator->npk][$tim] ?? 0) + 1;
+            }
+
+            foreach ($before as $npk => $counts) {
+                arsort($counts);
+                $result[$npk] = (string) key($counts);
+            }
+        }
+
+        return $ctx['tims'][$key] = $result;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | HELPER NORMALISASI
+    |--------------------------------------------------------------------------
+    */
+
+    // '2026-11-02', '2026-11-02 00:00:00', Carbon -> '2026-11-02'
+    private function heatDateKey($date): string
+    {
+        return substr((string) $date, 0, 10);
+    }
+
+    private function normalizeHeatGroup($group): ?string
+    {
+        if ($group === null) {
+            return null;
+        }
+
+        $group = trim((string) $group);
+
+        return $group === '' ? null : $group;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | NORMALISASI KOLOM TIM
     |--------------------------------------------------------------------------
     | null / '' / 0 / '0' = tim tidak ditulis -> null (tanpa tim)
     | 1, 2, ... = nomor tim
     */
+
     private function normalizeHeatTim($tim)
     {
         if ($tim === null) {
@@ -3822,6 +4208,7 @@ END AS special_overtime_hours
 
         return $tim === '' ? null : $tim;
     }
+
 
     /*
     |--------------------------------------------------------------------------
