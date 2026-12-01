@@ -290,11 +290,13 @@ body{
 }
 
 .overtime-dept-row,
+.top5-dept-row,
 .dept-payroll-row{
     cursor:pointer;
 }
 
 .overtime-dept-row:hover,
+.top5-dept-row:hover,
 .dept-payroll-row:hover{
     background-color: var(--pr-blue-light);
 }
@@ -892,7 +894,7 @@ body{
                                         <h6 class="m-0 font-weight-bold text-primary">
                                             <i class="fas fa-trophy mr-1"></i> Top 5 Department Overtime
                                         </h6>
-                                        <small class="section-hint">5 department dengan total jam lembur tertinggi pada periode ini.</small>
+                                        <small class="section-hint">5 department dengan total jam lembur tertinggi pada periode ini. Klik baris untuk melihat rincian per tanggal.</small>
                                     </div>
                                     <div class="card-body p-2">
                                         <div class="table-responsive">
@@ -1003,6 +1005,46 @@ body{
                         <div id="overtimeDetailTableWrapper">
                             <table class="table table-sm table-bordered mb-0 small" id="overtimeDetailTable" width="100%"></table>
                         </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- ===================== MODAL: DETAIL TOP 5 DEPARTMENT OVERTIME PER TANGGAL ===================== --}}
+    <div class="modal fade" id="top5DeptDetailModal" tabindex="-1" role="dialog" aria-labelledby="top5DeptDetailModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="top5DeptDetailModalLabel"><i class="fas fa-trophy mr-1"></i> Detail Overtime</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-2">
+                        <span class="legend-chip" style="background-color:#fdecef;border:1px solid #f3c2cb;"></span>
+                        Tanggal berwarna merah = hari libur (Sabtu/Minggu atau libur nasional).
+                        Jumlah karyawan dihitung unik (1 orang = 1, walau lembur beberapa hari).
+                    </p>
+                    <div class="table-responsive" style="max-height:60vh; overflow-y:auto;">
+                        <table class="table table-sm table-bordered mb-0 small">
+                            <thead>
+                                <tr>
+                                    <th>Tanggal</th>
+                                    <th>Hari</th>
+                                    <th class="text-right">Lembur Biasa (Jam)</th>
+                                    <th class="text-right">Lembur Khusus (Jam)</th>
+                                    <th class="text-right">Total Lembur (Jam)</th>
+                                    <th class="text-right">Jumlah Karyawan</th>
+                                </tr>
+                            </thead>
+                            <tbody id="top5DeptDetailTableBody"></tbody>
+                            <tfoot id="top5DeptDetailTableFoot"></tfoot>
+                        </table>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -1591,15 +1633,17 @@ body{
         let overtimeChart = null;
         let overtimeEmployeesData = [];
         let overtimeDeptTable = null;
+        let top5DeptData = [];
         let overtimeDetailTable = null;
 
         function renderTop5Dept(top5) {
+            top5DeptData = top5;
             let rows = '';
             if (!top5.length) {
                 rows = `<tr><td colspan="6" class="text-center text-muted">Tidak ada data.</td></tr>`;
             } else {
                 top5.forEach((d, i) => {
-                    rows += `<tr>
+                    rows += `<tr class="top5-dept-row" data-idx="${i}" title="Klik untuk melihat rincian per tanggal">
                         <td>${i + 1}</td>
                         <td>${d.dept_name}</td>
                         <td class="text-right">${Number(d.employee_count || 0).toLocaleString('id-ID')} orang</td>
@@ -1950,6 +1994,88 @@ body{
                 }
             });
         }
+
+        // Klik baris Top 5 Department Overtime -> modal rincian per tanggal
+        // (total jam lembur + jumlah karyawan unik yang lembur di tanggal tsb).
+        function renderTop5DeptDetail(deptId, deptName) {
+            const rows = overtimeEmployeesData.filter(e =>
+                String(e.dept_id) === String(deptId) && e.jam > 0
+            );
+
+            const byDate = {};
+            const allNpk = new Set();
+            rows.forEach(e => {
+                if (!byDate[e.tanggal]) {
+                    byDate[e.tanggal] = {
+                        tanggal: e.tanggal,
+                        regular: 0,
+                        special: 0,
+                        npk: new Set(),
+                        is_weekend: !!e.is_weekend,
+                        is_holiday: !!e.is_holiday,
+                    };
+                }
+                const d = byDate[e.tanggal];
+                if (e.jenis === 'special_overtime') d.special += e.jam; else d.regular += e.jam;
+                d.npk.add(e.npk);
+                allNpk.add(e.npk);
+            });
+
+            const list = Object.values(byDate).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+
+            $('#top5DeptDetailModalLabel')
+                .html('<i class="fas fa-trophy mr-1"></i> Detail Overtime - ')
+                .append($('<span>').text(deptName));
+
+            if (!list.length) {
+                $('#top5DeptDetailTableBody').html(
+                    '<tr><td colspan="6" class="text-center text-muted py-4">Tidak ada data.</td></tr>'
+                );
+                $('#top5DeptDetailTableFoot').empty();
+                return;
+            }
+
+            const namaBulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+                               'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+            let body = '';
+            let sumReg = 0, sumSpecial = 0;
+            list.forEach(d => {
+                const [y, m, dd] = d.tanggal.split('-').map(Number);
+                const hari = new Date(y, m - 1, dd).toLocaleDateString('id-ID', { weekday: 'long' });
+                const isSpecialDay = d.is_weekend || d.is_holiday;
+                const cls = isSpecialDay ? ' class="ot-special-col"' : '';
+                const ket = d.is_holiday ? ' (Libur Nasional)' : '';
+                const total = d.regular + d.special;
+                sumReg += d.regular;
+                sumSpecial += d.special;
+
+                body += `<tr>
+                    <td${cls}>${dd} ${namaBulan[m - 1]} ${y}</td>
+                    <td${cls}>${hari}${ket}</td>
+                    <td class="text-right">${d.regular ? jamFormat(d.regular) : '-'}</td>
+                    <td class="text-right">${d.special ? jamFormat(d.special) : '-'}</td>
+                    <td class="text-right font-weight-bold">${jamFormat(total)}</td>
+                    <td class="text-right">${d.npk.size.toLocaleString('id-ID')} orang</td>
+                </tr>`;
+            });
+
+            $('#top5DeptDetailTableBody').html(body);
+            $('#top5DeptDetailTableFoot').html(`<tr class="font-weight-bold">
+                <td colspan="2">Total Periode</td>
+                <td class="text-right">${jamFormat(sumReg)}</td>
+                <td class="text-right">${jamFormat(sumSpecial)}</td>
+                <td class="text-right">${jamFormat(sumReg + sumSpecial)}</td>
+                <td class="text-right">${allNpk.size.toLocaleString('id-ID')} orang</td>
+            </tr>`);
+        }
+
+        $(document).on('click', '.top5-dept-row', function () {
+            const d = top5DeptData[Number($(this).data('idx'))];
+            if (!d) return;
+            renderTop5DeptDetail(d.dept_id, d.dept_name);
+            $('#top5DeptDetailModal').modal('show');
+        });
 
         // Klik baris department pada card "Rincian Overtime per Dept" -> tampilkan modal
         $(document).on('click', '.overtime-dept-row', function () {
