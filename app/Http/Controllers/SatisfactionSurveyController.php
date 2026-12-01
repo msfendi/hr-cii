@@ -255,7 +255,59 @@ class SatisfactionSurveyController extends Controller
             $aiAnalysis = \App\Models\SatisfactionSurveyAiAnalysis::where('scope_key', 'all')->first();
         }
 
-        return view('satisfaction_survey.admin_results', compact('stats', 'totalResponses', 'avg', 'dist', 'paketList', 'aiAnalysis'));
+        $aiChartPayload = \App\Support\AnalisisAiChartData::bangun($aiAnalysis, $dist, $totalResponses);
+
+        return view('satisfaction_survey.admin_results', compact('stats', 'totalResponses', 'avg', 'dist', 'paketList', 'aiAnalysis', 'aiChartPayload'));
+    }
+
+    /**
+     * Unduh diagram batang Analisis AI dalam bentuk PDF.
+     *
+     * Angka dihitung lewat App\Support\AnalisisAiChartData — kelas yang sama
+     * yang dipakai modal di layar — sehingga isi PDF tidak mungkin berbeda
+     * dengan diagram yang terlihat.
+     */
+    public function adminAnalysisChartPdf()
+    {
+        $questions = SatisfactionQuestion::where('question_type', 'likert')
+            ->where('is_active', true)
+            ->orderBy('sort_order')->orderBy('id')->get();
+        $dist = collect();
+        foreach ($questions as $q) {
+            $rows = SatisfactionResponse::where('question_id', $q->id)
+                ->selectRaw('score, COUNT(*) as c')->groupBy('score')->pluck('c', 'score');
+            $arr = [];
+            for ($s = 1; $s <= 5; $s++) {
+                $arr[$s] = (int) ($rows[$s] ?? 0);
+            }
+            $dist[$q->id] = $arr;
+        }
+
+        $totalResponses = app(\App\Services\SatisfactionSubmissionGrouper::class)
+            ->group(
+                SatisfactionResponse::with('question')
+                    ->whereHas('question', fn ($query) => $query->where('is_active', true))
+                    ->orderBy('created_at')
+                    ->orderBy('id')
+                    ->get()
+            )->count();
+
+        $aiAnalysis = null;
+        if (class_exists(\App\Models\SatisfactionSurveyAiAnalysis::class)
+            && Schema::hasTable('satisfaction_survey_ai_analyses')) {
+            $aiAnalysis = \App\Models\SatisfactionSurveyAiAnalysis::where('scope_key', 'all')->first();
+        }
+
+        abort_if(! $aiAnalysis, 404, 'Analisis AI belum dibuat.');
+
+        $payload = \App\Support\AnalisisAiChartData::bangun($aiAnalysis, $dist, $totalResponses);
+
+        return Pdf::loadView('satisfaction_survey.ai_chart_pdf', [
+            'payload' => $payload,
+            'totalResponses' => $totalResponses,
+            'analisis' => $aiAnalysis,
+        ])->setPaper('a4', 'portrait')
+            ->download('diagram-analisis-ai-' . now()->format('Ymd-His') . '.pdf');
     }
 
     public function analyzeSurvey(Request $request)

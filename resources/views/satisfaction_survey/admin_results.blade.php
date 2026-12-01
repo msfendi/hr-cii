@@ -189,6 +189,35 @@
             font-size: .8rem;
             font-weight: 700;
         }
+        /* Diagram batang analisis AI (modal) */
+        .ai-chart-btn { height: 32px; padding: 0 12px; font-size: .8rem; font-weight: 700; }
+        .ai-chart-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            padding: 10px 12px;
+            margin-bottom: 14px;
+            background: #f8f9fc;
+            border: 1px solid #e3e6f0;
+            border-radius: 10px;
+        }
+        .ai-chart-toolbar .ai-chart-hint { flex: 1; font-size: .76rem; color: #5a5c69; line-height: 1.5; }
+        .ai-chart-toolbar .ai-chart-hint strong { color: #4e73df; }
+        .ai-chart-card {
+            border: 1px solid #e3e6f0;
+            border-radius: 12px;
+            padding: 12px 14px 6px;
+            margin-bottom: 14px;
+            background: #fff;
+        }
+        .ai-chart-card:last-child { margin-bottom: 0; }
+        .ai-chart-title { font-size: .9rem; font-weight: 800; color: #3a3b45; margin: 0 0 2px; }
+        .ai-chart-sub { font-size: .76rem; color: #858796; margin: 0 0 8px; }
+        .ai-chart-sub strong { color: #4e73df; }
+        .ai-chart-box { position: relative; height: 210px; }
+        .ai-chart-card:first-child .ai-chart-box { height: 230px; }
+        .ai-chart-empty { padding: 26px 8px; text-align: center; color: #858796; font-size: .82rem; }
     </style>
 
     <div class="row mb-4">
@@ -233,12 +262,21 @@
                         <span class="ai-chip"><i class="fas fa-brain"></i> AI Analysis</span>
                         <h6 class="m-0 font-weight-bold text-gray-800">Tiga Masalah Utama</h6>
                     </div>
-                    <form method="POST" action="{{ route('satisfaction-survey.admin.results.analyze') }}" id="aiAnalyzeForm">
-                        @csrf
-                        <button type="submit" class="btn btn-sm btn-primary" id="aiAnalyzeButton">
-                            <i class="fas fa-wand-magic-sparkles mr-1"></i>{{ $aiAnalysis ? 'Perbarui Analisis' : 'Buat Analisis' }}
-                        </button>
-                    </form>
+                    <div class="d-flex align-items-center" style="gap:8px;">
+                        @if($aiAnalysis)
+                            <button type="button" class="btn btn-sm btn-outline-primary ai-chart-btn"
+                                    data-toggle="modal" data-target="#aiChartModal"
+                                    title="Diagram batang analisis AI: persentase tiap top 3 dibandingkan keseluruhan data">
+                                <i class="fas fa-chart-bar mr-1"></i>Chart
+                            </button>
+                        @endif
+                        <form method="POST" action="{{ route('satisfaction-survey.admin.results.analyze') }}" id="aiAnalyzeForm">
+                            @csrf
+                            <button type="submit" class="btn btn-sm btn-primary" id="aiAnalyzeButton">
+                                <i class="fas fa-wand-magic-sparkles mr-1"></i>{{ $aiAnalysis ? 'Perbarui Analisis' : 'Buat Analisis' }}
+                            </button>
+                        </form>
+                    </div>
                 </div>
                 <div class="card-body">
                     @php
@@ -260,6 +298,11 @@
                         $aiTotalPermintaan = $aiJumlahSebutan($topRequests);
                         $aiTotalDepartemen = $aiJumlahSebutan($topDepartments);
                         $aiTotalPersonel = $aiJumlahSebutan($topPersons);
+
+                        // ---- Data diagram batang (modal) -------------------------
+                        // Angka diagram dihitung di App\Support\AnalisisAiChartData, dipakai
+                        // bersama oleh modal Chart.js di halaman ini dan unduhan PDF,
+                        // supaya persentase di layar dan di PDF tidak mungkin berbeda.
                     @endphp
 
                     @if($aiAnalysis && (count($answerProblems) || count($scoreProblems) || count($topRequests) || count($topDepartments) || count($topPersons)))
@@ -806,6 +849,60 @@
                     </div>
                 </div>
             </div>
+
+            @if($aiAnalysis)
+            <!-- Modal Diagram Batang AI Analysis -->
+            <div class="modal fade" id="aiChartModal" tabindex="-1" role="dialog" aria-labelledby="aiChartModalLabel" aria-hidden="true">
+                <div class="modal-dialog modal-xl modal-dialog-scrollable modal-dialog-centered" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header bg-primary text-white">
+                            <div>
+                                <h5 class="modal-title font-weight-bold mb-1" id="aiChartModalLabel">
+                                    <i class="fas fa-chart-bar mr-2"></i>Diagram Batang Analisis AI
+                                </h5>
+                                <div class="small" style="opacity:0.9;">Persentase tiap top 3 dibandingkan keseluruhan data</div>
+                            </div>
+                            <div class="d-flex align-items-center" style="gap:10px;">
+                                <a href="{{ route('satisfaction-survey.admin.results.ai-chart-pdf') }}"
+                                   class="btn btn-sm btn-light text-primary font-weight-bold" id="aiChartUnduhPdf"
+                                   title="Unduh diagram batang ini sebagai PDF">
+                                    <i class="fas fa-file-pdf mr-1"></i>Unduh PDF
+                                </a>
+                                <button type="button" class="close text-white" data-dismiss="modal" aria-label="Tutup" style="opacity:0.9;">
+                                    <span aria-hidden="true">&times;</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="modal-body">
+                            <div class="ai-chart-toolbar">
+                                <span class="ai-chart-hint">
+                                    <i class="fas fa-users mr-1"></i>
+                                    Pembanding persentase: <strong>semua paket submit
+                                    ({{ number_format($aiChartPayload['sumber']['semua'], 0, ',', '.') }})</strong>.
+                                    Persentase = jumlah sebutan/komentar dibagi jumlah paket submit. Soal skor dihitung per soal.
+                                </span>
+                            </div>
+                            @foreach($aiChartPayload['charts'] as $chart)
+                                <div class="ai-chart-card">
+                                    <p class="ai-chart-title">{{ $loop->iteration }}. {{ $chart['judul'] }}</p>
+                                    <p class="ai-chart-sub" data-chart-note="{{ $chart['id'] }}">Menghitung…</p>
+                                    <div class="ai-chart-box"><canvas id="{{ $chart['id'] }}"></canvas></div>
+                                </div>
+                            @endforeach
+                        </div>
+                        <div class="modal-footer bg-white d-flex justify-content-between align-items-center">
+                            <span class="small text-muted">
+                                Sumber: analisis AI halaman ini
+                                @if($aiAnalysis && $aiAnalysis->generated_at)
+                                    ({{ \Illuminate\Support\Carbon::parse($aiAnalysis->generated_at)->format('d/m/Y H:i') }} WIB)
+                                @endif
+                            </span>
+                            <button type="button" class="btn btn-sm btn-secondary" data-dismiss="modal">Tutup</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @endif
         </div>
     </div>
 
@@ -968,6 +1065,152 @@ $(function(){
   }
 });
 </script>
+@if($aiAnalysis)
+<script>
+(function(){
+  var payload = @json($aiChartPayload);
+  if (!payload || !payload.charts || !payload.charts.length) return;
+  if (typeof Chart === 'undefined') return;
+
+  var built = [];
+
+  function angka(n) { return new Intl.NumberFormat('id-ID').format(n || 0); }
+  function persen(jumlah, total) { return total > 0 ? (jumlah / total) * 100 : 0; }
+  function persenTeks(p) { return (Math.round(p * 100) / 100).toFixed(2).replace('.', ',') + '%'; }
+  function bagiLabel(teks, maks) {
+    var baris = [], kini = '';
+    String(teks || '').split(/\s+/).forEach(function (k) {
+      if (!k) return;
+      if ((kini ? kini + ' ' + k : k).length > maks) { if (kini) baris.push(kini); kini = k; }
+      else { kini = kini ? kini + ' ' + k : k; }
+    });
+    if (kini) baris.push(kini);
+    return baris.length ? baris : ['—'];
+  }
+  function pembanding() {
+    return payload.sumber.semua || 0;
+  }
+
+  function bangun() {
+    built.forEach(function (c) { c.destroy(); });
+    built = [];
+
+    payload.charts.forEach(function (chart) {
+      var canvas = document.getElementById(chart.id);
+      if (!canvas) return;
+      var box = canvas.parentNode;
+      var note = document.querySelector('[data-chart-note="' + chart.id + '"]');
+      var items = chart.items || [];
+      var kosong = box.parentNode.querySelector('.ai-chart-empty');
+
+      if (!items.length) {
+        canvas.style.display = 'none';
+        if (!kosong) {
+          var div = document.createElement('div');
+          div.className = 'ai-chart-empty';
+          div.textContent = 'Belum ada data pada analisis ini.';
+          box.parentNode.insertBefore(div, box);
+        }
+        if (note) note.textContent = 'Belum ada data pada analisis ini.';
+        return;
+      }
+      if (kosong) kosong.remove();
+      canvas.style.display = '';
+
+      var labels = [], nilai = [], rinci = [], rataTeks = [];
+      items.forEach(function (it) {
+        // Pembanding & persen dikirim dari App\Support\AnalisisAiChartData (PHP),
+        // sumber yang sama dengan PDF — jadi angkanya identik.
+        var total = (it.pembanding === undefined || it.pembanding === null) ? pembanding() : it.pembanding;
+        var p = (it.persen === undefined || it.persen === null) ? persen(it.jumlah || 0, total) : it.persen;
+        labels.push(bagiLabel(it.label, 26));
+        nilai.push(Math.round(p * 100) / 100);
+        rinci.push(angka(it.jumlah || 0) + ' ' + chart.satuan + ' dari ' + angka(total) + ' (' + persenTeks(p) + ')');
+        rataTeks.push(it.rata !== null && it.rata !== undefined ? 'rata-rata ' + String(it.rata).replace('.', ',') + ' dari 5' : null);
+      });
+
+      var chartObj = new Chart(canvas.getContext('2d'), {
+        type: 'horizontalBar',
+        data: {
+          labels: labels,
+          datasets: [{
+            data: nilai,
+            backgroundColor: chart.warna.slice(0, nilai.length),
+            hoverBackgroundColor: chart.warna.slice(0, nilai.length),
+            borderWidth: 0,
+            maxBarThickness: 32
+          }]
+        },
+        plugins: [{
+          afterDatasetsDraw: function (ch) {
+            var meta = ch.getDatasetMeta(0), ctx = ch.ctx, data = ch.data.datasets[0].data;
+            ctx.save();
+            ctx.font = '700 11px -apple-system, "Segoe UI", Roboto, sans-serif';
+            ctx.fillStyle = '#3a3b45';
+            ctx.textBaseline = 'middle';
+            meta.data.forEach(function (el, i) {
+              var v = el._view || el._model;
+              var teks = persenTeks(data[i]) + ' (' + angka((items[i] || {}).jumlah || 0) + ')';
+              var lebar = ctx.measureText(teks).width;
+              var x = v.x + 6;
+              if (x + lebar > ch.width - 4) {
+                x = Math.max(4, v.x - 6 - lebar);
+              }
+              ctx.fillText(teks, x, v.y);
+            });
+            ctx.restore();
+          }
+        }],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          legend: { display: false },
+          tooltips: {
+            callbacks: {
+              label: function (item) {
+                var teks = rinci[item.index];
+                return rataTeks[item.index] ? teks + ' — ' + rataTeks[item.index] : teks;
+              }
+            }
+          },
+          scales: {
+            xAxes: [{
+              ticks: { beginAtZero: true, suggestedMax: 100, callback: function (v) { return v + '%'; }, fontColor: '#858796', fontSize: 10 },
+              gridLines: { color: '#eaecf4', zeroLineColor: '#d1d3e2' }
+            }],
+            yAxes: [{
+              ticks: { fontColor: '#5a5c69', fontSize: 11, fontStyle: '600' },
+              gridLines: { display: false }
+            }]
+          },
+          animation: { duration: 350 }
+        }
+      });
+      built.push(chartObj);
+
+      if (note) {
+        var totalJumlah = (chart.total_jumlah === undefined || chart.total_jumlah === null)
+          ? items.reduce(function (a, it) { return a + (it.jumlah || 0); }, 0)
+          : chart.total_jumlah;
+        if (chart.mode === 'perItem') {
+          note.innerHTML = 'Batang = persentase jawaban berskor 1 atau 2 pada soal tersebut (dibanding jumlah jawaban soal itu). Total <strong>' +
+            angka(totalJumlah) + '</strong> ' + chart.satuan + '.';
+        } else {
+          var denom = pembanding(chart);
+          var pTotal = (chart.persen_total === undefined || chart.persen_total === null)
+            ? persen(totalJumlah, denom)
+            : chart.persen_total;
+          note.innerHTML = 'Total <strong>' + angka(totalJumlah) + '</strong> ' + chart.satuan + ' dari <strong>' + angka(denom) +
+            '</strong> paket submit = <strong>' + persenTeks(pTotal) + '</strong> dari keseluruhan data.';
+        }
+      }
+    });
+  }
+
+  $('#aiChartModal').on('shown.bs.modal', function () { bangun(); });
+})();
+</script>
+@endif
 @if(isset($paketModalPayload))
 <script>
 (function(){
