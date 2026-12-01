@@ -38,7 +38,7 @@ class OvertimeCalendarTemplateExport implements FromCollection, WithHeadings, Wi
     {
         $targetMonth = Carbon::parse($this->month);
 
-        $query = DB::connection('cii')->table('BIODATA')
+        $query = \App\Support\CompanyQuery::table('BIODATA')
             ->leftJoin('DEPT', 'BIODATA.ID_DEPT', '=', 'DEPT.ID_DEPT')
             ->leftJoin('PKWT', 'BIODATA.NPK', '=', 'PKWT.NPK')
             ->select('BIODATA.NPK', 'BIODATA.NAMA_KARYAWAN', 'DEPT.DEPARTEMENT', 'DEPT.IS_SEWING', 'BIODATA.IS_STAFF', 'BIODATA.ID_DEPT', 'PKWT.TMK')

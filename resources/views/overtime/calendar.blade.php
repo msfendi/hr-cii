@@ -63,6 +63,10 @@
                                                 value="{{ date('Y-m') }}" required>
                                         </div>
                                     </div>
+                                    <button type="button" id="btnExportExcel"
+                                        class="btn btn-success btn-sm ml-3 shadow-sm" title="Unduh kalender ini sebagai Excel">
+                                        <i class="fas fa-file-excel fa-sm mr-1"></i> Export Excel
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -310,6 +314,23 @@
 
         $('#date, #duration_filter, #dept_group_filter').on('change', function () {
             loadTable();
+        });
+
+        // Unduh Excel dengan filter yang sedang aktif - susunannya sama dengan tabel di atas
+        $('#btnExportExcel').on('click', function () {
+            var dateVal = $('#date').val();
+            if (!dateVal) {
+                Swal.fire({ icon: 'warning', title: 'Bulan belum dipilih', text: 'Pilih bulan terlebih dahulu.' });
+                return;
+            }
+
+            var params = new URLSearchParams({
+                month: dateVal.substring(0, 7),
+                dept_group: $('#dept_group_filter').val() || 'all',
+                duration: $('#duration_filter').val() || ''
+            });
+
+            window.location.href = '{{ route("overtime.export") }}?' + params.toString();
         });
 
         loadTable();
