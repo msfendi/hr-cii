@@ -29,22 +29,22 @@ class InstallIzinMeninggalkanMenu extends Command
         // ── 1. Permission ──
         $permissions = [
             [
-                'name'        => 'Pengajuan Izin Meninggalkan Tugas',
+                'name'        => 'Pengajuan Izin Meninggalkan',
                 'route_name'  => 'izin-meninggalkan.form',
                 'group'       => 'Cuti',
-                'description' => 'Pengajuan Surat Ijin Meninggalkan Tugas / Pekerjaan (CII.FM.HR.02.06)',
+                'description' => 'Pengajuan Surat Izin Meninggalkan',
             ],
             [
-                'name'        => 'Rekap Izin Meninggalkan Tugas',
+                'name'        => 'Manage Izin Meninggalkan',
                 'route_name'  => 'izin-meninggalkan.recap.index',
                 'group'       => 'Cuti',
-                'description' => 'Melihat semua pengajuan Izin Meninggalkan Tugas',
+                'description' => 'Melihat semua pengajuan Izin Meninggalkan',
             ],
             [
-                'name'        => 'Approval Izin Meninggalkan Tugas',
+                'name'        => 'Izin Meninggalkan Approval',
                 'route_name'  => 'izin-meninggalkan.approval.index',
                 'group'       => 'Cuti',
-                'description' => 'Approval bertingkat Izin Meninggalkan Tugas',
+                'description' => 'Approval bertingkat Izin Meninggalkan',
             ],
         ];
 
@@ -54,8 +54,15 @@ class InstallIzinMeninggalkanMenu extends Command
             $existing = Permission::where('route_name', $data['route_name'])->first();
 
             if ($existing) {
+                // Nama/deskripsi ikut disegarkan supaya perubahan diksi
+                // (mis. membuang kata "Tugas") tidak tertinggal di DB.
+                $existing->update([
+                    'name'        => $data['name'],
+                    'group'       => $data['group'],
+                    'description' => $data['description'],
+                ]);
                 $permIds[$data['route_name']] = (int) $existing->id;
-                $this->line("  permission ada: {$data['name']} (#{$existing->id})");
+                $this->line("  permission disegarkan: {$data['name']} (#{$existing->id})");
                 continue;
             }
 
@@ -77,7 +84,7 @@ class InstallIzinMeninggalkanMenu extends Command
         $menus = [
             [
                 'parent_id'     => $leaveParent->id,
-                'name'          => 'Rekap Izin Meninggalkan Tugas',
+                'name'          => 'Manage Izin Meninggalkan',
                 'route_name'    => 'izin-meninggalkan.recap.index',
                 'icon'          => 'fas fa-door-open',
                 'permission_id' => $permIds['izin-meninggalkan.recap.index'],
@@ -85,7 +92,7 @@ class InstallIzinMeninggalkanMenu extends Command
             ],
             [
                 'parent_id'     => $approvalParent->id,
-                'name'          => 'Approval Izin Meninggalkan Tugas',
+                'name'          => 'Izin Meninggalkan Approval',
                 'route_name'    => 'izin-meninggalkan.approval.index',
                 'icon'          => 'fas fa-door-open',
                 'permission_id' => $permIds['izin-meninggalkan.approval.index'],
