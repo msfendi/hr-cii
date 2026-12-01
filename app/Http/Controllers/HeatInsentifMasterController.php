@@ -391,9 +391,17 @@ class HeatInsentifMasterController extends Controller
         */
         $results = $this->mergeInsentifByNpk($results, 'heat_insentif');
 
-        return response()->json([
-            'data' => $results
-        ]);
+        $response = ['data' => $results];
+
+        // ?debug=1 -> tampilkan tanggal pemisah & tim operator yang terdeteksi
+        if (request()->boolean('debug') && isset($this->heatContext[$period->id])) {
+            $response['debug'] = [
+                'split_date' => $this->heatContext[$period->id]['split'],
+                'tims'       => $this->heatContext[$period->id]['tims'],
+            ];
+        }
+
+        return response()->json($response);
     }
 
     /*
@@ -714,6 +722,11 @@ class HeatInsentifMasterController extends Controller
     |--------------------------------------------------------------------------
     */
 
+    // pemisah "tim tidak ditulis" -> "per tim": tiap tim min. 2 operator pada
+    // hari itu, dan kondisi tsb bertahan min. 3 hari kerja berturut-turut
+    private const HEAT_SPLIT_MIN_OPERATORS = 2;
+    private const HEAT_SPLIT_SUSTAIN_DAYS  = 3;
+
     private $heatContext = [];
 
     private function &getHeatContext($period): array
@@ -811,6 +824,7 @@ class HeatInsentifMasterController extends Controller
             return $ctx['split'][$key];
         }
 
+        // tanggal => [tim => [npk => true]]
         $timsByDate = [];
 
         foreach ($ctx['operators'] as $operator) {
@@ -822,16 +836,47 @@ class HeatInsentifMasterController extends Controller
                 continue;
             }
 
-            $timsByDate[$operator->date_key][(string) $operator->tim_key] = true;
+            $timsByDate[$operator->date_key][(string) $operator->tim_key][$operator->npk] = true;
         }
 
         ksort($timsByDate);
 
-        $split = null;
+        $dates   = array_keys($timsByDate);
+        $isSplit = [];
 
-        foreach ($timsByDate as $date => $tims) {
-            if (count($tims) > 1) {
-                $split = (string) $date;
+        foreach ($timsByDate as $tims) {
+            $bigTims = 0;
+
+            foreach ($tims as $npks) {
+                if (count($npks) >= self::HEAT_SPLIT_MIN_OPERATORS) {
+                    $bigTims++;
+                }
+            }
+
+            $isSplit[] = $bigTims > 1;
+        }
+
+        // Tanggal pertama yang "bertim banyak" DAN bertahan beberapa hari
+        // berturut-turut. Baris salah input di tanggal awal tidak dianggap pemisah.
+        $split = null;
+        $count = count($dates);
+
+        for ($i = 0; $i < $count; $i++) {
+            if (!$isSplit[$i]) {
+                continue;
+            }
+
+            $sustained = true;
+
+            for ($j = $i; $j < min($i + self::HEAT_SPLIT_SUSTAIN_DAYS, $count); $j++) {
+                if (!$isSplit[$j]) {
+                    $sustained = false;
+                    break;
+                }
+            }
+
+            if ($sustained) {
+                $split = (string) $dates[$i];
                 break;
             }
         }
