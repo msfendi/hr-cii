@@ -891,7 +891,8 @@ class LineInsentifMasterController extends Controller
                 |--------------------------------------------------------------------------
                 */
                 $lineInsentif =
-                    $this->getInsentifByEfficiency($row->efficiency, $formula) * $row->work_hours / $row->max_work_hours;
+                    $this->getInsentifByEfficiency($row->efficiency, $formula)
+                    * $this->workHoursRatio($role, $row->work_hours, $row->max_work_hours);
 
                 $amount += $this->calculateRoleSewingInsentif(
                     $role,
@@ -934,6 +935,11 @@ class LineInsentifMasterController extends Controller
                 ->join('line_efficiencies as le', function ($join) {
                     $join->on('le.period_id', '=', 'ela.period_id')
                         ->on('le.date', '=', 'ela.start_date');
+                })
+
+                // FIX: hanya line yang benar-benar jalan (ada operator/SPV) pada tanggal tsb
+                ->where(function ($q) {
+                    $this->whereLineHasOperator($q);
                 })
 
                 ->where('ela.npk', $employee->NPK)
@@ -1003,12 +1009,10 @@ class LineInsentifMasterController extends Controller
 
             $jumlahLineCount = empty($assignedValidDates)
                 ? 0
-                : (int) DB::table('line_efficiencies')
-                    ->where('period_id', $period->id)
-                    ->whereIn('date', $assignedValidDates)
-                    ->whereBetween('line_number', [$lineStart, $lineEnd])
+                : (int) $this->activeLineEfficiencies($period->id, $lineStart, $lineEnd)
+                    ->whereIn('le.date', $assignedValidDates)
                     ->distinct()
-                    ->count('line_number');
+                    ->count('le.line_number');
 
             // dibungkus agar pemakaian $jumlahLine->first()->jumlah_line di bawah tetap valid
             $jumlahLine = collect([(object) ['jumlah_line' => $jumlahLineCount]]);
@@ -1031,10 +1035,9 @@ class LineInsentifMasterController extends Controller
                     continue;
                 }
 
-                $lines = DB::table('line_efficiencies')
-                    ->where('period_id', $period->id)
-                    ->where('date', $day->date)
-                    ->whereBetween('line_number', [$lineStart, $lineEnd])
+                $lines = $this->activeLineEfficiencies($period->id, $lineStart, $lineEnd)
+                    ->where('le.date', $day->date)
+                    ->select('le.*')
                     ->get();
 
                 $totalLineInsentif = 0;
@@ -1079,6 +1082,72 @@ class LineInsentifMasterController extends Controller
     | ENGINE (COPY PAYROLL)
     |--------------------------------------------------------------------------
     */
+
+    /*
+    |--------------------------------------------------------------------------
+    | HELPER: RASIO JAM KERJA (OPERATOR / SPV)
+    |--------------------------------------------------------------------------
+    | Operator : insentif dikali work_hours / max_work_hours (line & tanggal sama).
+    |
+    | Supervisor : mengikuti Excel "SEWING INCENTIVE" = 2x insentif line penuh.
+    |   SPV yang kurang 1 jam saja dari jam kerja line (mis. 8 jam vs 9 jam)
+    |   TIDAK dipotong. SPV hanya diproporsikan bila jam kerjanya di bawah
+    |   SPV_FULL_DAY_MIN_HOURS (mis. setengah hari = 4.5 jam).
+    |
+    | Sebelumnya SPV ikut dikali 8/9 sehingga C-04121 jadi 21.333 padahal
+    | seharusnya 24.000.
+    */
+    private const SPV_FULL_DAY_MIN_HOURS = 8;
+
+    private function workHoursRatio($role, $workHours, $maxWorkHours)
+    {
+        $workHours    = (float) $workHours;
+        $maxWorkHours = (float) $maxWorkHours;
+
+        if ($maxWorkHours <= 0) {
+            return 1;
+        }
+
+        if (strtolower((string) $role) === 'supervisor' && $workHours >= self::SPV_FULL_DAY_MIN_HOURS) {
+            return 1;
+        }
+
+        return $workHours / $maxWorkHours;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | HELPER: LINE EFFICIENCY YANG BENAR-BENAR JALAN
+    |--------------------------------------------------------------------------
+    | Untuk Section Head / Chief / Mekanik / Mekanik Leader, insentif dihitung
+    | dari efficiency line. Line yang tercatat di line_efficiencies tetapi pada
+    | tanggal tsb TIDAK punya operator/SPV (employee_line_assignments) berarti
+    | line tidak jalan dan TIDAK boleh dihitung (di Excel line tsb tidak muncul).
+    |
+    | Contoh: Line 12 tgl 6 Nov 2026 ada efficiency 85% (18.000) tapi tidak ada
+    | operator -> sebelumnya ikut terhitung sehingga Section Head / Mekanik
+    | Leader Sec A selisih (361.980 vs 351.180, 307.683 vs 298.503).
+    */
+    private function whereLineHasOperator($query)
+    {
+        return $query->whereExists(function ($sub) {
+            $sub->select(DB::raw(1))
+                ->from('employee_line_assignments as opr')
+                ->whereColumn('opr.period_id', 'le.period_id')
+                ->whereColumn('opr.line_number', 'le.line_number')
+                ->whereColumn('opr.start_date', 'le.date')
+                ->whereIn('opr.role', ['operator', 'supervisor']);
+        });
+    }
+
+    private function activeLineEfficiencies($periodId, $lineStart, $lineEnd)
+    {
+        $query = DB::table('line_efficiencies as le')
+            ->where('le.period_id', $periodId)
+            ->whereBetween('le.line_number', [$lineStart, $lineEnd]);
+
+        return $this->whereLineHasOperator($query);
+    }
 
     private function getInsentifByEfficiency($efficiency, $rules)
     {
