@@ -697,6 +697,12 @@ class PayrollRecapController extends Controller
         $overtimeDateKeys  = [];
         $overtimeByDate    = [];
 
+        // Karyawan unik yang benar-benar lembur (jam > 0) per departemen
+        // (seluruh periode) dan per tanggal. Dipakai untuk kolom
+        // "Jumlah Karyawan" di Top 5 Dept & tooltip chart per tanggal.
+        $deptEmployeeSet = [];
+        $dateEmployeeSet = [];
+
         // =====================================================================
         // FIX: akumulasi cost mentah (float, belum dibulatkan) PER NPK, meniru
         // persis pola GeneratePayrollProcess -- di Job, overtime_pay &
@@ -800,6 +806,11 @@ class PayrollRecapController extends Controller
             $overtimeMatrix[$deptKey][$dateKey] = ($overtimeMatrix[$deptKey][$dateKey] ?? 0) + $jam;
             $overtimeDateKeys[$dateKey] = true;
 
+            if ($jam > 0) {
+                $deptEmployeeSet[$deptKey][$row->NPK] = true;
+                $dateEmployeeSet[$dateKey][$row->NPK] = true;
+            }
+
             $overtimeEmployees[] = [
                 'dept_id'           => $deptKey,
                 'dept_name'         => $deptName,
@@ -817,7 +828,10 @@ class PayrollRecapController extends Controller
         }
 
         $overtimeByDept = collect($overtimeByDept)
-            ->map(function ($d) {
+            ->map(function ($d) use ($deptEmployeeSet) {
+                $d['employee_count']       = isset($deptEmployeeSet[$d['dept_id']])
+                    ? count($deptEmployeeSet[$d['dept_id']])
+                    : 0;
                 $d['overtime_jam']         = round($d['overtime_jam'], 2);
                 $d['special_overtime_jam'] = round($d['special_overtime_jam'], 2);
                 $d['total_jam']            = round($d['overtime_jam'] + $d['special_overtime_jam'], 2);
@@ -848,10 +862,11 @@ class PayrollRecapController extends Controller
         $overtimeByDateChart = collect(array_keys($overtimeDateKeys))
             ->sort()
             ->values()
-            ->map(function ($dateKey) use ($overtimeByDate) {
+            ->map(function ($dateKey) use ($overtimeByDate, $dateEmployeeSet) {
                 $d = $overtimeByDate[$dateKey];
                 return [
                     'date'         => $dateKey,
+                    'employee_count' => isset($dateEmployeeSet[$dateKey]) ? count($dateEmployeeSet[$dateKey]) : 0,
                     'label'        => Carbon::parse($dateKey)->format('d/m'),
                     'is_weekend'   => $d['is_weekend'],
                     'is_holiday'   => $d['is_holiday'],

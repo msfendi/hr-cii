@@ -901,6 +901,7 @@ body{
                                                     <tr>
                                                         <th style="width:40px;">#</th>
                                                         <th>Department</th>
+                                                        <th class="text-right">Jumlah Karyawan</th>
                                                         <th class="text-right">Lembur Biasa (Jam)</th>
                                                         <th class="text-right">Lembur Khusus (Jam)</th>
                                                         <th class="text-right">Total (Jam)</th>
@@ -1595,12 +1596,13 @@ body{
         function renderTop5Dept(top5) {
             let rows = '';
             if (!top5.length) {
-                rows = `<tr><td colspan="5" class="text-center text-muted">Tidak ada data.</td></tr>`;
+                rows = `<tr><td colspan="6" class="text-center text-muted">Tidak ada data.</td></tr>`;
             } else {
                 top5.forEach((d, i) => {
                     rows += `<tr>
                         <td>${i + 1}</td>
                         <td>${d.dept_name}</td>
+                        <td class="text-right">${Number(d.employee_count || 0).toLocaleString('id-ID')} orang</td>
                         <td class="text-right">${jamFormat(d.overtime_jam)}</td>
                         <td class="text-right">${jamFormat(d.special_overtime_jam)}</td>
                         <td class="text-right font-weight-bold">${jamFormat(d.total_jam)}</td>
@@ -1711,7 +1713,11 @@ body{
                                     const idx = ctx.dataIndex;
                                     const d = overtimeByDate[idx]; // pastikan overtimeByDate disimpan sebagai variabel scope function saat dipanggil
                                     const cost = ctx.dataset.label === 'Lembur Biasa' ? d.regular_cost : d.special_cost;
-                                    return `${ctx.dataset.label}: ${jamFormat(ctx.parsed.y)} jam (${rupiah(cost)})`;
+                                    // Baris 1: jam + rupiah, baris 2: jumlah karyawan unik yang lembur di tanggal tsb
+                                    return [
+                                        `${ctx.dataset.label}: ${jamFormat(ctx.parsed.y)} jam (${rupiah(cost)})`,
+                                        `Karyawan lembur: ${Number(d.employee_count || 0).toLocaleString('id-ID')} orang`,
+                                    ];
                                 }
                             }
                         }
