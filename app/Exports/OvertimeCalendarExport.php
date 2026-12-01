@@ -49,11 +49,15 @@ class OvertimeCalendarExport implements FromArray, WithStrictNullComparison, Wit
     /** @var array|null */
     private $hasil = null;
 
-    public function __construct(string $month, string $type = 'all', $duration = null)
+    /** Lingkup cabang aktif (lihat EmployeeCompanyScopeService::scopeForActiveCompany). */
+    private ?array $lingkupCabang = null;
+
+    public function __construct(string $month, string $type = 'all', $duration = null, ?array $lingkupCabang = null)
     {
-        $this->month    = $month;
-        $this->type     = $type;
-        $this->duration = ($duration === null || $duration === '') ? null : (string) $duration;
+        $this->month         = $month;
+        $this->type          = $type;
+        $this->duration      = ($duration === null || $duration === '') ? null : (string) $duration;
+        $this->lingkupCabang = $lingkupCabang;
     }
 
     public function title(): string
@@ -67,7 +71,7 @@ class OvertimeCalendarExport implements FromArray, WithStrictNullComparison, Wit
     private function hasil(): array
     {
         if ($this->hasil === null) {
-            $this->hasil = OvertimeCalendarData::bangun($this->month, $this->duration, $this->type);
+            $this->hasil = OvertimeCalendarData::bangun($this->month, $this->duration, $this->type, $this->lingkupCabang);
         }
 
         return $this->hasil;
@@ -230,6 +234,13 @@ class OvertimeCalendarExport implements FromArray, WithStrictNullComparison, Wit
 
         $sheet->getStyle("{$awalSummary}1:{$akhirSummary}1")->getFill()
             ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB(self::WARNA_SUMMARY);
+
+        // Baris 2 kolom Summary: di blade ini <th class="text-center"> tanpa warna latar,
+        // jadi latarnya putih dan teks wajib gelap. Tanpa override ini, sel judul
+        // (Kehadiran/1/2/Total/Lembur Khusus/CT/MA/P1/H/SD) mewarisi font putih dari
+        // gaya dasar header A1:..2 di atas → teks putih di atas putih (tak terbaca).
+        $sheet->getStyle("{$awalSummary}2:{$akhirSummary}2")->getFont()
+            ->setBold(true)->getColor()->setRGB(self::WARNA_TEKS_HEADER);
 
         // Judul "1" dan "2" harus tetap teks seperti di blade (Excel cenderung mengubahnya jadi angka)
         foreach (self::JUDUL_SUMMARY as $i => $judul) {
