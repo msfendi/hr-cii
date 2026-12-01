@@ -1851,6 +1851,7 @@ Route::middleware(['auth', 'permission'])->prefix('satisfaction-survey/admin')->
     Route::delete('/{id}', [SatisfactionSurveyController::class, 'adminDestroy'])->name('destroy');
     Route::post('/{id}/toggle', [SatisfactionSurveyController::class, 'adminToggle'])->name('toggle');
     Route::get('/results', [SatisfactionSurveyController::class, 'adminResults'])->name('results');
+    Route::get('/results/ai-chart-pdf', [SatisfactionSurveyController::class, 'adminAnalysisChartPdf'])->name('results.ai-chart-pdf');
     Route::post('/results/analyze', [SatisfactionSurveyController::class, 'analyzeSurvey'])->name('results.analyze');
     Route::get('/analysis-comments', [SatisfactionSurveyController::class, 'adminAnalysisComments'])->name('analysis-comments');
     Route::get('/export', [SatisfactionSurveyController::class, 'adminExport'])->name('export');
