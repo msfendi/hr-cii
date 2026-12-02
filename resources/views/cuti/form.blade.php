@@ -1058,6 +1058,11 @@
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/id.js"></script>
 
+    <!-- SweetAlert2: dipakai tombol Kirim Semua Pengajuan (konfirmasi + loading).
+         Partial sweetalert::alert hanya memuat skrip ini bila ada notifikasi flash,
+         jadi di sini dimuat ulang supaya selalu tersedia. -->
+    <script src="{{ asset('vendor/sweetalert/sweetalert.all.js') }}"></script>
+
     <script>
         flatpickr.localize(flatpickr.l10ns.id);
 
@@ -2468,6 +2473,87 @@
 
         /* ── Inisialisasi: satu blok cuti default saat halaman dimuat ── */
         document.addEventListener('DOMContentLoaded', appendLeaveBlock);
+
+        /* ══ Kirim semua pengajuan: konfirmasi + loading + anti klik berulang ══
+         * - SweetAlert konfirmasi sebelum form benar-benar dikirim.
+         * - Setelah dikonfirmasi tombol dinonaktifkan dan ditandai "Mengirim..."
+         *   serta submit berikutnya diblokir, jadi klik spam tidak memicu
+         *   pengajuan ganda.
+         * - Sukses/gagal ditampilkan setelah halaman kembali, dari flash
+         *   Alert::success / Alert::error yang dirender @include('sweetalert::alert'). */
+        (function () {
+            const cutiForm = document.getElementById('cuti-form');
+
+            if (!cutiForm || cutiForm.dataset.konfirmasiKirim === '1') {
+                return;
+            }
+
+            cutiForm.dataset.konfirmasiKirim = '1';
+
+            let sedangKirim = false;
+
+            cutiForm.addEventListener('submit', function (e) {
+                // Sudah dikirim: blokir submit kedua (klik spam / tombol Enter).
+                if (sedangKirim) {
+                    e.preventDefault();
+                    return;
+                }
+
+                e.preventDefault();
+
+                const tombol = cutiForm.querySelector('button[type="submit"]');
+
+                const kirim = function () {
+                    sedangKirim = true;
+
+                    if (tombol) {
+                        tombol.disabled = true;
+                        tombol.innerHTML = '<span class="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span> Mengirim...';
+                    }
+
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            title: 'Mengirim pengajuan...',
+                            text: 'Mohon tunggu, jangan tutup atau muat ulang halaman ini.',
+                            allowOutsideClick: false,
+                            allowEscapeKey: false,
+                            allowEnterKey: false,
+                            showConfirmButton: false,
+                            didOpen: function () {
+                                Swal.showLoading();
+                            },
+                        });
+                    }
+
+                    // submit() natif tidak memicu event submit lagi -> tidak rekursif.
+                    HTMLFormElement.prototype.submit.call(cutiForm);
+                };
+
+                if (typeof Swal === 'undefined') {
+                    // Jaring pengaman bila SweetAlert2 gagal dimuat.
+                    if (window.confirm('Kirim semua pengajuan cuti sekarang?')) {
+                        kirim();
+                    }
+                    return;
+                }
+
+                Swal.fire({
+                    title: 'Kirim semua pengajuan?',
+                    html: 'Setiap jenis cuti akan dikirim sebagai pengajuan approval terpisah dan tidak bisa dibatalkan setelah terkirim.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: '#1cc88a',
+                    cancelButtonColor: '#858796',
+                    confirmButtonText: 'Ya, Kirim',
+                    cancelButtonText: 'Batal',
+                    reverseButtons: true,
+                }).then(function (hasil) {
+                    if (hasil.isConfirmed) {
+                        kirim();
+                    }
+                });
+            });
+        })();
     </script>
 </body>
 
