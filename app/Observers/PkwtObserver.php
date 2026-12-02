@@ -14,11 +14,11 @@ class PkwtObserver
     {
         RekapService::updateRekapBulanBerjalan();
 
-        try {
-            app(\App\Services\LeaveBalanceGenerationService::class)->generateForEmployee($pkwt);
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error("Gagal auto-generate leave balance untuk employee {$pkwt->NPK}: " . $e->getMessage());
-        }
+        // try {
+        //     app(\App\Services\LeaveBalanceGenerationService::class)->generateForEmployee($pkwt);
+        // } catch (\Throwable $e) {
+        //     \Illuminate\Support\Facades\Log::error("Gagal auto-generate leave balance untuk employee {$pkwt->NPK}: " . $e->getMessage());
+        // }
     }
 
     /**
