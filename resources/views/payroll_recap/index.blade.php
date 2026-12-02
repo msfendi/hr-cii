@@ -894,7 +894,7 @@ body{
                                         <h6 class="m-0 font-weight-bold text-primary">
                                             <i class="fas fa-trophy mr-1"></i> Top 5 Department Overtime
                                         </h6>
-                                        <small class="section-hint">5 department dengan total jam lembur tertinggi pada periode ini. Klik baris untuk melihat rincian per tanggal.</small>
+                                        <small class="section-hint">5 department dengan total jam lembur tertinggi pada periode ini. Semua LINE (LINE 01, LINE 02, dst) digabung menjadi <strong>SEWING</strong>. Klik baris untuk melihat rincian per tanggal; klik tombol Detail Breakdown pada SEWING untuk rincian per line. Average = total jam / jumlah karyawan.</small>
                                     </div>
                                     <div class="card-body p-2">
                                         <div class="table-responsive">
@@ -907,6 +907,7 @@ body{
                                                         <th class="text-right">Lembur Biasa (Jam)</th>
                                                         <th class="text-right">Lembur Khusus (Jam)</th>
                                                         <th class="text-right">Total (Jam)</th>
+                                                        <th class="text-right">Average (Jam/Orang)</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody id="top5DeptTableBody"></tbody>
@@ -1005,6 +1006,46 @@ body{
                         <div id="overtimeDetailTableWrapper">
                             <table class="table table-sm table-bordered mb-0 small" id="overtimeDetailTable" width="100%"></table>
                         </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- ===================== MODAL: BREAKDOWN TOP 5 DEPARTMENT OVERTIME (SEWING PER LINE) ===================== --}}
+    <div class="modal fade" id="top5BreakdownModal" tabindex="-1" role="dialog" aria-labelledby="top5BreakdownModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="top5BreakdownModalLabel"><i class="fas fa-sitemap mr-1"></i> Detail Breakdown</h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-2">
+                        Rincian lembur per department yang tergabung dalam <strong id="top5BreakdownGroupName">SEWING</strong>.
+                        Jumlah karyawan dihitung unik (hanya yang jam lemburnya &gt; 0). Average = total jam / jumlah karyawan.
+                    </p>
+                    <div class="table-responsive" style="max-height:60vh; overflow-y:auto;">
+                        <table class="table table-sm table-bordered mb-0 small">
+                            <thead>
+                                <tr>
+                                    <th style="width:40px;">#</th>
+                                    <th>Department</th>
+                                    <th class="text-right">Jumlah Karyawan</th>
+                                    <th class="text-right">Lembur Biasa (Jam)</th>
+                                    <th class="text-right">Lembur Khusus (Jam)</th>
+                                    <th class="text-right">Total (Jam)</th>
+                                    <th class="text-right">Average (Jam/Orang)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="top5BreakdownTableBody"></tbody>
+                            <tfoot id="top5BreakdownTableFoot"></tfoot>
+                        </table>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -1636,20 +1677,34 @@ body{
         let top5DeptData = [];
         let overtimeDetailTable = null;
 
+        function escapeHtmlTop5(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
         function renderTop5Dept(top5) {
             top5DeptData = top5;
             let rows = '';
             if (!top5.length) {
-                rows = `<tr><td colspan="6" class="text-center text-muted">Tidak ada data.</td></tr>`;
+                rows = `<tr><td colspan="7" class="text-center text-muted">Tidak ada data.</td></tr>`;
             } else {
                 top5.forEach((d, i) => {
+                    const btnBreakdown = (d.is_group && (d.breakdown || []).length)
+                        ? ` <button type="button" class="btn btn-sm btn-outline-primary py-0 ml-2 btn-top5-breakdown" data-idx="${i}">
+                                <i class="fas fa-list-ul mr-1"></i>Detail Breakdown
+                            </button>`
+                        : '';
                     rows += `<tr class="top5-dept-row" data-idx="${i}" title="Klik untuk melihat rincian per tanggal">
                         <td>${i + 1}</td>
-                        <td>${d.dept_name}</td>
+                        <td>${escapeHtmlTop5(d.dept_name)}${btnBreakdown}</td>
                         <td class="text-right">${Number(d.employee_count || 0).toLocaleString('id-ID')} orang</td>
                         <td class="text-right">${jamFormat(d.overtime_jam)}</td>
                         <td class="text-right">${jamFormat(d.special_overtime_jam)}</td>
                         <td class="text-right font-weight-bold">${jamFormat(d.total_jam)}</td>
+                        <td class="text-right">${jamFormat(d.average_jam)}</td>
                     </tr>`;
                 });
             }
@@ -1997,9 +2052,11 @@ body{
 
         // Klik baris Top 5 Department Overtime -> modal rincian per tanggal
         // (total jam lembur + jumlah karyawan unik yang lembur di tanggal tsb).
-        function renderTop5DeptDetail(deptId, deptName) {
+        function renderTop5DeptDetail(deptIds, deptName) {
+            // deptIds = array id department (SEWING = semua LINE yang tergabung)
+            const idSet = new Set((Array.isArray(deptIds) ? deptIds : [deptIds]).map(String));
             const rows = overtimeEmployeesData.filter(e =>
-                String(e.dept_id) === String(deptId) && e.jam > 0
+                idSet.has(String(e.dept_id)) && e.jam > 0
             );
 
             const byDate = {};
@@ -2070,11 +2127,60 @@ body{
             </tr>`);
         }
 
-        $(document).on('click', '.top5-dept-row', function () {
+        $(document).on('click', '.top5-dept-row', function (e) {
+            if ($(e.target).closest('.btn-top5-breakdown').length) return;
             const d = top5DeptData[Number($(this).data('idx'))];
             if (!d) return;
-            renderTop5DeptDetail(d.dept_id, d.dept_name);
+            renderTop5DeptDetail(d.dept_ids || [d.dept_id], d.dept_name);
             $('#top5DeptDetailModal').modal('show');
+        });
+
+        // Tombol Detail Breakdown (baris SEWING) -> modal rincian per line
+        function renderTop5Breakdown(d) {
+            const list = d.breakdown || [];
+            $('#top5BreakdownModalLabel')
+                .html('<i class="fas fa-sitemap mr-1"></i> Detail Breakdown - ')
+                .append($('<span>').text(d.dept_name));
+            $('#top5BreakdownGroupName').text(d.dept_name);
+
+            if (!list.length) {
+                $('#top5BreakdownTableBody').html(
+                    '<tr><td colspan="7" class="text-center text-muted py-4">Tidak ada data.</td></tr>'
+                );
+                $('#top5BreakdownTableFoot').empty();
+                return;
+            }
+
+            let body = '';
+            list.forEach((l, i) => {
+                body += `<tr>
+                    <td>${i + 1}</td>
+                    <td>${escapeHtmlTop5(l.dept_name)}</td>
+                    <td class="text-right">${Number(l.employee_count || 0).toLocaleString('id-ID')} orang</td>
+                    <td class="text-right">${l.overtime_jam ? jamFormat(l.overtime_jam) : '-'}</td>
+                    <td class="text-right">${l.special_overtime_jam ? jamFormat(l.special_overtime_jam) : '-'}</td>
+                    <td class="text-right font-weight-bold">${jamFormat(l.total_jam)}</td>
+                    <td class="text-right">${jamFormat(l.average_jam)}</td>
+                </tr>`;
+            });
+
+            $('#top5BreakdownTableBody').html(body);
+            $('#top5BreakdownTableFoot').html(`<tr class="font-weight-bold">
+                <td colspan="2">Total ${escapeHtmlTop5(d.dept_name)}</td>
+                <td class="text-right">${Number(d.employee_count || 0).toLocaleString('id-ID')} orang</td>
+                <td class="text-right">${jamFormat(d.overtime_jam)}</td>
+                <td class="text-right">${jamFormat(d.special_overtime_jam)}</td>
+                <td class="text-right">${jamFormat(d.total_jam)}</td>
+                <td class="text-right">${jamFormat(d.average_jam)}</td>
+            </tr>`);
+        }
+
+        $(document).on('click', '.btn-top5-breakdown', function (e) {
+            e.stopPropagation();
+            const d = top5DeptData[Number($(this).data('idx'))];
+            if (!d) return;
+            renderTop5Breakdown(d);
+            $('#top5BreakdownModal').modal('show');
         });
 
         // Klik baris department pada card "Rincian Overtime per Dept" -> tampilkan modal

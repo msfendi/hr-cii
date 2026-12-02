@@ -593,6 +593,94 @@ class PayrollRecapController extends Controller
             ->values();
     }
 
+    private const SEWING_GROUP_ID   = 'GROUP_SEWING';
+    private const SEWING_GROUP_NAME = 'SEWING';
+
+    /**
+     * Department sewing line = nama persis "LINE <angka>" (LINE 01, LINE 2,
+     * LINE 84, LINE 120, dst -- jumlah line tidak dibatasi).
+     * Nama lain yang mengandung kata LINE TIDAK ikut digabung, misalnya:
+     * "LEADER SEWING LINE 86", "LEADER SEWING LINE 9", "SPV SEWING LINE",
+     * "LINE TRAINING" -- tetap tampil sebagai department sendiri.
+     */
+    private function isSewingLineDept($deptName): bool
+    {
+        $name = trim((string) $deptName);
+
+        return $name !== '' && preg_match('/^LINE\s*\d+$/iu', $name) === 1;
+    }
+
+    /**
+     * Rata-rata jam lembur per karyawan = total jam / jumlah karyawan.
+     */
+    private function withOvertimeAverage(array $d): array
+    {
+        $count = (int) ($d['employee_count'] ?? 0);
+        $d['average_jam'] = $count > 0
+            ? round(((float) $d['total_jam']) / $count, 2)
+            : 0.0;
+
+        return $d;
+    }
+
+    /**
+     * Susun data Top 5 Department Overtime.
+     * - LINE <angka> digabung jadi 1 baris "SEWING" (jumlah karyawan = karyawan
+     *   unik gabungan semua line, bukan penjumlahan angka per line).
+     * - Tiap baris punya average_jam (total jam / jumlah karyawan).
+     * - Baris SEWING membawa "breakdown" per line untuk modal detail.
+     */
+    private function buildTop5Dept($overtimeByDept, array $deptEmployeeSet, int $limit = 5)
+    {
+        $rows            = [];
+        $sewingLines     = [];
+        $sewingEmployees = [];
+
+        foreach ($overtimeByDept as $d) {
+            if ($this->isSewingLineDept($d['dept_name'])) {
+                $sewingLines[] = $d;
+                foreach (array_keys($deptEmployeeSet[$d['dept_id']] ?? []) as $npk) {
+                    $sewingEmployees[$npk] = true;
+                }
+                continue;
+            }
+
+            $d['dept_ids']  = [$d['dept_id']];
+            $d['is_group']  = false;
+            $d['breakdown'] = [];
+            $rows[] = $this->withOvertimeAverage($d);
+        }
+
+        if (!empty($sewingLines)) {
+            $regular = round(array_sum(array_column($sewingLines, 'overtime_jam')), 2);
+            $special = round(array_sum(array_column($sewingLines, 'special_overtime_jam')), 2);
+
+            $breakdown = collect($sewingLines)
+                ->filter(fn($l) => $l['total_jam'] > 0)
+                ->map(fn($l) => $this->withOvertimeAverage($l))
+                ->sortBy('dept_name', SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all();
+
+            $rows[] = $this->withOvertimeAverage([
+                'dept_id'              => self::SEWING_GROUP_ID,
+                'dept_name'            => self::SEWING_GROUP_NAME,
+                'dept_ids'             => array_column($sewingLines, 'dept_id'),
+                'is_group'             => true,
+                'employee_count'       => count($sewingEmployees),
+                'overtime_jam'         => $regular,
+                'special_overtime_jam' => $special,
+                'total_jam'            => round($regular + $special, 2),
+                'breakdown'            => $breakdown,
+            ]);
+        }
+
+        return collect($rows)
+            ->sortByDesc('total_jam')
+            ->take($limit)
+            ->values();
+    }
+
     public function overtimeData(Request $request)
     {
         $role = $this->getRole();
@@ -877,7 +965,10 @@ class PayrollRecapController extends Controller
                 ];
             });
 
-        $top5Dept = $overtimeByDept->sortByDesc('total_jam')->take(5)->values();
+        // Top 5 Department: seluruh department "LINE <angka>" (LINE 01, LINE 02,
+        // ... tanpa batas jumlah line) digabung menjadi 1 department "SEWING",
+        // lengkap dengan breakdown per line untuk modal detail.
+        $top5Dept = $this->buildTop5Dept($overtimeByDept, $deptEmployeeSet);
 
         $totalRegularJam = round(collect($overtimeByDate)->sum('regular_jam'), 2);
         $totalSpecialJam = round(collect($overtimeByDate)->sum('special_jam'), 2);
