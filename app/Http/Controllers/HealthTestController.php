@@ -25,6 +25,10 @@ class HealthTestController extends Controller
      * Sekarang nama pelamar dan surat sehat diambil sebagai subquery skalar,
      * sedangkan syarat "punya surat sehat" dipertahankan lewat whereExists.
      * Satu baris `health_tests` = satu baris tabel; isi dan urutan tetap sama.
+     *
+     * Perubahan 2026-12-02: hanya menampilkan 500 data teratas berdasarkan
+     * tanggal test terakhir (created_at terbaru). `health_tests.id` dipakai
+     * sebagai pengurut kedua supaya urutan stabil jika tanggal test sama.
      */
     public function index()
     {
@@ -56,6 +60,8 @@ class HealthTestController extends Controller
                     ->whereNotNull('pd.file_surat_sehat');
             })
             ->latest('health_tests.created_at')
+            ->latest('health_tests.id')
+            ->limit(500)
             ->get();
 
         return view('health_test.index', compact('data'));
