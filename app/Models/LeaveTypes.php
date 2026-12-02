@@ -42,6 +42,8 @@ class LeaveTypes extends Model
         'max_requests',
         'duration_months',
         'duration_extra_days',
+        'uses_balance',
+        'employee_scope',
     ];
 
     protected $casts = [
@@ -50,6 +52,7 @@ class LeaveTypes extends Model
         'max_requests'        => 'integer',
         'duration_months'     => 'integer',
         'duration_extra_days' => 'integer',
+        'uses_balance'        => 'boolean',
     ];
 
     public function reasons()
@@ -59,11 +62,43 @@ class LeaveTypes extends Model
 
     /**
      * Apakah jenis cuti ini memakai saldo (balance) tahunan.
-     * Hanya Cuti Tahunan yang memakai saldo; jenis lain dibatasi per pengajuan.
+     *
+     * Dibaca dari kolom `uses_balance` — bukan hardcode `code = 'tahunan'` —
+     * supaya tipe bersaldo lain (mis. Cuti Khusus Expat) ikut terbawa ke semua
+     * jalur: validasi pengajuan, pemotongan saldo saat approve, layar admin,
+     * riwayat, dan blok saldo di pesan WhatsApp.
      */
     public function usesBalance(): bool
     {
-        return strtolower(trim((string) $this->code)) === 'tahunan';
+        return (bool) $this->uses_balance;
+    }
+
+    /**
+     * Lingkup karyawan yang boleh memakai jenis cuti ini.
+     *
+     * all | expat | non_expat — nilai tak dikenal dianggap `all`.
+     */
+    public function employeeScope(): string
+    {
+        $scope = strtolower(trim((string) ($this->employee_scope ?? '')));
+
+        return in_array($scope, ['expat', 'non_expat'], true) ? $scope : 'all';
+    }
+
+    /**
+     * Apakah jenis cuti ini berlaku untuk karyawan dengan status expat tertentu.
+     *
+     * $isExpat diisi nilai mentah BIODATA.IS_EXPAT (nvarchar: '1' / '0').
+     */
+    public function appliesToEmployee(?string $isExpat): bool
+    {
+        $isExpat = trim((string) $isExpat) === '1';
+
+        return match ($this->employeeScope()) {
+            'expat'     => $isExpat,
+            'non_expat' => !$isExpat,
+            default     => true,
+        };
     }
 
     /**

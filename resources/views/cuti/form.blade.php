@@ -764,7 +764,7 @@
                                                             <div class="col-12">
                                                                 <div class="text-uppercase text-primary font-weight-bold mb-2"
                                                                     style="font-size: 0.72rem; letter-spacing: .4px;">
-                                                                    <i class="fas fa-sun mr-1"></i> Cuti Tahunan
+                                                                    <i class="fas fa-sun mr-1"></i> {{ $annualType->name ?? 'Cuti Bersaldo' }}
                                                                 </div>
                                                             </div>
                                                             @if($annualType)
@@ -818,7 +818,7 @@
                                                                 <div class="col-12 mb-2">
                                                                     <div class="alert alert-light border text-muted small mb-0 py-2 px-3"
                                                                         style="border-radius:.5rem;">
-                                                                        Belum ada saldo Cuti Tahunan untuk tahun
+                                                                        Belum ada jenis cuti bersaldo untuk tahun
                                                                         {{ date('Y') }}.
                                                                     </div>
                                                                 </div>
