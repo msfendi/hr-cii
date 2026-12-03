@@ -1624,9 +1624,13 @@ END AS special_overtime_hours
             $isAgreementSigned = ((int) ($employee->is_agreement_signed ?? 0)) === 1 ? 1 : 0;
 
             // meal_days: hanya karyawan expat (komponen "Meal Allowance Expat")
+            // $mealDays = $employee->IS_EXPAT == '1'
+            //     ? (float) max(0, $mealTotalDays - count($mealAbsenceByNpk[$employee->NPK] ?? []))
+            //     : 0.0;
+
             $mealDays = $employee->IS_EXPAT == '1'
-                ? (float) max(0, $mealTotalDays - count($mealAbsenceByNpk[$employee->NPK] ?? []))
-                : 0.0;
+            ? (float) max(0, $mealTotalDays)
+            : 0.0;
 
             $inputVariables = [
                 'basic_salary'   => (float) $employee->salary,
