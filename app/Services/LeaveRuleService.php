@@ -168,7 +168,7 @@ class LeaveRuleService
             if (!$balance) {
                 return $this->fail(
                     $type,
-                    "Jatah {$type->name} untuk tahun {$start->year} tidak ditemukan. Hubungi HR untuk informasi lebih lanjut."
+                    "Jatah cuti tahunan untuk tahun {$start->year} tidak ditemukan. Hubungi HR untuk informasi lebih lanjut."
                 );
             }
 

@@ -213,21 +213,14 @@ class PengajuanCutiController extends Controller
             return redirect()->route('pengajuan-cuti.login');
         }
 
-        // Hanya kirim jenis cuti yang sesuai gender karyawan (gender_type 'A' = semua gender)
-        // dan sesuai status expat (mis. Cuti Khusus Expat vs Cuti Tahunan).
+        // Hanya kirim jenis cuti yang sesuai dengan gender karyawan (gender_type 'A' = semua gender).
         // JK karyawan dinormalisasi agar perbandingan konsisten (mis. "l"/"L").
         $jk = $employee->JK ? strtoupper(trim($employee->JK)) : null;
-        $isExpat = (string) ($employee->IS_EXPAT ?? '0');
 
         $masterLeaveType = LeaveTypes::where('is_active', true)
             ->get()
-            ->filter(function ($type) use ($jk, $isExpat) {
-                if (!$type->appliesToEmployee($isExpat)) {
-                    return false;
-                }
-
+            ->filter(function ($type) use ($jk) {
                 $genderType = $type->gender_type ? strtoupper(trim($type->gender_type)) : 'A';
-
                 return $genderType === 'A' || $jk === null || $genderType === $jk;
             })
             ->values();
@@ -612,12 +605,12 @@ class PengajuanCutiController extends Controller
         $quota = $leaveRuleService->quota($leaveType, $npk);
 
         if ($leaveType->usesBalance()) {
-            // Jenis cuti bersaldo (Cuti Tahunan / Cuti Khusus Expat): bisa Hutang Cuti bila saldo habis
+            // Cuti Tahunan: memakai saldo (bisa Hutang Cuti bila saldo habis)
             if (!$balance) {
                 $remained = 0;
                 $used = 0;
                 $isNegativeLeave = false;
-                $keterangan = 'Belum ada saldo ' . $leaveType->name . ' untuk tahun berjalan. Silakan hubungi HR.';
+                $keterangan = 'Belum ada saldo cuti tahunan untuk tahun berjalan. Silakan hubungi HR.';
             } else {
                 $remained = (int) $balance->remained_days;
                 $used = (int) $balance->used_days;

@@ -125,6 +125,8 @@
                                                             <td class="text-center text-muted" colspan="3">
                                                                 @if($item->is_unlimited)
                                                                     Tanpa batas hari per pengajuan
+                                                                @elseif($item->is_month_based)
+                                                                    Jangka waktu <strong>{{ $item->duration_label }}</strong> per pengajuan
                                                                 @elseif($item->is_exact)
                                                                     Tepat <strong>{{ $item->default_days }}</strong> hari per pengajuan
                                                                 @else

@@ -391,7 +391,7 @@ class LeaveApprovalQuery
         }
 
         $rows = DB::connection('cii')->select("
-            SELECT TOP 1 id, name, code, uses_balance FROM leave_types WHERE id = ?
+            SELECT TOP 1 id, name, code FROM leave_types WHERE id = ?
         ", [$leaveTypeId]);
 
         return $rows[0] ?? null;

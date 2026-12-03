@@ -118,12 +118,10 @@ class LeaveMessageFormatter
 
         $type = self::leaveType($typeId);
 
-        // Hanya jenis cuti bersaldo (Cuti Tahunan, Cuti Khusus Expat, ...).
-        if (!$type || !(bool) ($type->uses_balance ?? false)) {
+        // Hanya Cuti Tahunan (code = 'tahunan').
+        if (!$type || strtolower(trim((string) ($type->code ?? ''))) !== 'tahunan') {
             return '';
         }
-
-        $typeName = strtoupper((string) ($type->name ?? 'CUTI BERSALDO'));
 
         $year = self::balanceYear($request);
         $npk  = (string) $request->NPK;
@@ -132,7 +130,7 @@ class LeaveMessageFormatter
         $balance = self::leaveBalance($npk, $typeId, $year);
 
         if (!$balance) {
-            return "\n*SALDO $typeName $year*\n"
+            return "\n*SALDO CUTI TAHUNAN $year*\n"
                 . "💰 Sisa saldo: data belum tersedia — hubungi HR\n";
         }
 
@@ -141,7 +139,7 @@ class LeaveMessageFormatter
         $debt     = (int) ($balance->negative_leave ?? 0);
 
         $lines = [];
-        $lines[] = "*SALDO $typeName $year*";
+        $lines[] = "*SALDO CUTI TAHUNAN $year*";
         $lines[] = "💰 Sisa saldo: *$remained hari* (terpakai $used hari)";
 
         if ($need > 0) {
