@@ -1547,9 +1547,11 @@ END AS special_overtime_hours
             //     ? (float) max(0, $mealTotalDays - count($mealAbsenceByNpk[$employee->NPK] ?? []))
             //     : 0.0;
 
-            $mealDays = $employee->IS_EXPAT == '1'
-            ? (float) max(0, $mealTotalDays)
-            : 0.0;
+            $isDailyType = Str::ucfirst(Str::lower((string) $employee->type)) === 'Daily';
+
+            $mealDays = ($employee->IS_EXPAT == '1' && !$isDailyType)
+                ? (float) max(0, $mealTotalDays)
+                : 0.0;
 
             $inputVariables = [
                 'basic_salary'   => (float) $employee->salary,
